@@ -98,7 +98,7 @@ void GameSession::pause(bool value) {
 
 void GameSession::togglePause() { pause(!isPaused()); }
 
-void GameSession::shutdownThreads(Outcome finalOutcome) {
+void GameSession::shutdownThreads(Outcome finalOutcome, bool closeEvents) {
     stopRequested_.store(true, std::memory_order_relaxed);
     stopSource_.request_stop();
     for (auto& thread : threads_) thread.request_stop();
@@ -114,7 +114,7 @@ void GameSession::shutdownThreads(Outcome finalOutcome) {
     }
     elapsedCacheMs_.store(accumulatedMs_, std::memory_order_relaxed);
     running_.store(false, std::memory_order_relaxed);
-    events_.close();
+    if (closeEvents) events_.close();
 
     switch (finalOutcome) {
     case Outcome::Victory: lifecycle_.store(BattlePhase::Victory, std::memory_order_relaxed); break;
@@ -142,8 +142,11 @@ void GameSession::finalizeBattle() {
     if (finalized_.exchange(true)) return;
     lifecycle_.store(BattlePhase::Finalizing, std::memory_order_relaxed);
     const Outcome finalOutcome = outcome();
-    shutdownThreads(finalOutcome);
+    // Se unen los hilos primero, pero la cola sigue abierta para que los
+    // eventos de recompensa puedan publicarse. Solo después se cierra.
+    shutdownThreads(finalOutcome, false);
     if (finalOutcome == Outcome::Victory && !rewardsGranted_.exchange(true)) grantRewards();
+    events_.close();
     // Los eventos de recompensa se publican después de unir los hilos; se
     // drenan en la siguiente llamada del controlador antes de guardar.
 }

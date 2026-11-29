@@ -40,7 +40,7 @@ battlesync_core
 | `src/monitoring` | `ThreadMonitor` y `StatisticsManager`. |
 | `src/simulation` | `GameSession` (motor) y `SimulationController` (puente con la UI). |
 | `src/persistence` | `CsvRepository`: cinco archivos CSV bajo `AppDataLocation`. |
-| `src/laboratory` | `ExperimentRunner`: seis experimentos con hilos reales. |
+| `src/laboratory` | `ExperimentRunner` (seis experimentos con hilos reales) y `ExperimentWorker` (puente `QThread` cancelable). |
 | `src/ui` | Todas las pantallas, escena gráfica y panel técnico. |
 
 ---
@@ -66,6 +66,7 @@ Todos esperan en `startBarrier_` (`std::barrier<6>`) para que la batalla arranqu
 - `pause(bool)` usa `pauseMutex_` + `pauseChanged_` (`condition_variable`). `waitTick()` comprueba la pausa en porciones de 10 ms para reaccionar rápido.
 - El reloj de simulación (`currentElapsedMs`) descuenta el tiempo pausado y aplica `speed` (0.25–4.0).
 - `stop()` usa `stop_source_` y `request_stop()` en cada jthread, despierta esperas, cierra la estación y hace `join()` antes de cerrar el despachador de eventos.
+- `finalizeBattle()` es idempotente: marca la fase `Finalizing`, une los hilos, reparte recompensas con una barrera de cinco reclamadores y solo después cierra la cola de eventos. Así se conservan los eventos `Reward` y la instantánea final es coherente.
 
 ### Configuración `passiveHeroes`
 
@@ -86,6 +87,23 @@ Ningún hilo de juego manipula `QWidget`, `QGraphicsItem` ni `QPixmap`.
 
 ---
 
+## Laboratorio asíncrono
+
+`LaboratoryWidget` crea un `ExperimentWorker` en un `QThread`. La señal de inicio llama a `ExperimentRunner::run(request, stopToken, progress)` dentro del hilo del trabajador; el progreso y el resultado vuelven a la UI por señales Qt. `requestCancel()` solo invoca `request_stop()` sobre el `stop_source`, sin tocar widgets desde otro hilo. El hilo se detiene y se libera al terminar o al cancelar.
+
+Cada resultado incluye `ExperimentStatus` (`Correcto`, `Inconsistencia esperada`, `Inconsistencia no reproducida`, `Error inesperado`, `Cancelado`), estados reales de cada hilo y el registro de eventos del experimento.
+
+---
+
+## Interfaz y configuración
+
+- `BattleWidget` organiza el monitor y las tablas técnicas en pestañas; las tablas se actualizan in-place desde las instantáneas.
+- `GameScene` interpreta `Telegraph`, `Hint` y `Replenish` del motor, muestra daño/curación efectivos y respeta la opción de efectos.
+- `fitInView()` mantiene la arena visible al redimensionar la ventana.
+- `MainWindow` aplica `QSettings` de resolución, pantalla completa, velocidad y efectos al construir la escena, y guarda un único resultado por partida.
+
+---
+
 ## Persistencia
 
 `CsvRepository` crea cinco archivos en `QStandardPaths::AppDataLocation` (o `~/BattleSync` si no hay ruta):
@@ -98,7 +116,7 @@ Ningún hilo de juego manipula `QWidget`, `QGraphicsItem` ni `QPixmap`.
 | `eventos.csv` | Hasta 250 eventos por partida. |
 | `experimentos.csv` | Configuración, resultado y detalles de cada experimento. |
 
-La escritura usa `QMutex`; el escape CSV maneja comas, comillas y saltos de línea.
+La escritura usa `QMutex` y `QSaveFile` (reemplazo atómico); el escape CSV maneja comas, comillas y saltos de línea. `lastError()` expone fallos de escritura. Las partidas `Ongoing` y `Cancelled` no se persisten.
 
 ---
 

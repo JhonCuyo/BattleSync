@@ -8,13 +8,13 @@ ctest --test-dir build/Debug --output-on-failure
 ctest --test-dir build-release --output-on-failure
 ```
 
-CTest registra un único test `BattleSyncTests` que ejecuta `tests/test_battlesync.cpp`. El programa imprime cada prueba y un resumen `NN/30 pruebas`. El timeout configurado es de 300 segundos.
+CTest registra un único test `BattleSyncTests` que ejecuta `tests/test_battlesync.cpp`. El programa imprime cada prueba y un resumen `NN/50 pruebas`. El timeout configurado es de 300 segundos.
 
-**Estado verificado:** 30/30 pruebas correctas en Debug y Release.
+**Estado verificado:** 50/50 pruebas correctas en Debug (31,26 s) y Release (33,71 s).
 
 ---
 
-## Las 30 pruebas
+## Pruebas 01–30 (línea base V1)
 
 | # | Nombre | Qué verifica |
 |---|---|---|
@@ -51,12 +51,43 @@ CTest registra un único test `BattleSyncTests` que ejecuta `tests/test_battlesy
 
 ---
 
+## Pruebas 31–50 (V2.0)
+
+| # | Nombre | Qué verifica |
+|---|---|---|
+| 31 | Reloj acumulativo con cambio de velocidad | El tiempo ya acumulado no salta al cambiar `speed`. |
+| 32 | Resultado detallado de daño coherente | Leído, escrito y efectivo coinciden en `BossDamageResult`. |
+| 33 | Cancelación y ciclo de vida explícito | `Outcome::Cancelled` y `BattlePhase::Cancelled`. |
+| 34 | Finalización idempotente con recompensas | Cinco recompensas exactas aunque se finalice dos veces. |
+| 35 | Eventos finales posteriores al cierre | Los eventos `Reward` se publican antes de cerrar la cola. |
+| 36 | Curación efectiva devuelta | `HealResult` informa la vida realmente recuperada. |
+| 37 | Reparto concurrente de recompensas | Barrera real y cinco reclamaciones únicas. |
+| 38 | Tras el cierre de la estación | `shutdown()` despeja la ocupación y `release()` es idempotente. |
+| 39 | Devolución de pociones al pool | `PotionPool::release()` restaura el recurso. |
+| 40 | Cola cancelable sin mensajes | `pop()` despierta por `stop_token` y devuelve `false`. |
+| 41 | Política de desbordamiento RejectNew | Rechazo contado sin superar capacidad. |
+| 42 | Eventos críticos nunca se descartan | La cola crece para conservarlos. |
+| 43 | Laboratorio: mútex determinista | Con mútex 30 HP; sin mútex pérdida reproducida y estado `ExpectedMismatch`. |
+| 44 | Laboratorio: semáforo y estados de hilo | Capacidad respetada y cinco estados informados. |
+| 45 | Laboratorio: monitor con reposición | Cinco hilos consumen tras `notify_all`; la reposición es real. |
+| 46 | Laboratorio: spinlock y métricas reales | Contador exacto y giros de spinlock informados. |
+| 47 | Laboratorio: cola de mensajes drenada | 60 mensajes procesados por tres productores y un consumidor. |
+| 48 | Laboratorio: operaciones atómicas | `fetch_add` conserva 2000 incrementos; estado `Correcto`. |
+| 49 | Persistencia CSV aislada y atómica | `QTemporaryDir`, guardado de partida y rechazo de cancelaciones. |
+| 50 | Persistencia de experimentos aislada | Fila de experimento recuperada con su estado `Correcto`. |
+
+---
+
 ## Notas sobre pruebas sensibles
 
 - **Prueba 14:** la cola se crea con capacidad 128 para que los 100 mensajes quepan sin aplicar la política de descarte del mensaje más antiguo.
 - **Prueba 15:** los experimentos 1 y 2 unen explícitamente sus hilos (`join()` / `vector::clear()`) antes de leer contadores y logs; así se evita leer resultados mientras los hilos aún están terminando.
 - **Prueba 21:** usa `GameConfiguration::passiveHeroes = true`. Es un modo de demostración que garantiza una derrota real por ataques del jefe, sin depender del equilibrio aleatorio de la IA.
 - **Prueba 22:** `CsvRepository::loadMatches()` consolida ids repetidos y conserva el último bloque de cinco personajes. Esto hace la prueba independiente de ejecuciones anteriores.
+- **Prueba 34/35:** la cola de eventos permanece abierta mientras se reparten recompensas y se cierra justo después; así los eventos finales no se descartan.
+- **Prueba 40:** se usa `consumer.get_stop_source().request_stop()`, no un `stop_source` independiente; si no, `pop()` no se despierta.
+- **Prueba 43:** una barrera de lectura garantiza que los dos hilos lean 100 antes de escribir, de modo que la pérdida sin mútex es reproducible y no depende del planificador.
+- **Prueba 45:** los hilos se unen dentro de la rama que posee el mútex y el `condition_variable`; antes se destruían esos objetos mientras los hilos aún los usaban.
 
 ---
 

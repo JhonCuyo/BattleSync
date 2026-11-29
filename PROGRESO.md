@@ -1,6 +1,6 @@
 # PROGRESO DE BATTLESYNC
 
-**Estado actual:** V2.0 en desarrollo. Etapa 1 (núcleo crítico) completada y verificada.  
+**Estado actual:** V2.0 terminada y verificada en Debug y Release.  
 **Rama activa:** `feature/battlesync-v2-improvements` (local; **sin push ni merge**).  
 **Rama base:** `feature/battlesync-complete` (V1 terminada: commits `3147b22` y `1064875`).  
 **Directorio:** `C:\Users\USER\BattleSync`.  
@@ -20,7 +20,7 @@ Antes de iniciar V2 se verificó el estado real del proyecto:
 - Programa ejecutado y ventana «BattleSync · Concurrent Boss Battle» verificada por UI Automation.
 - Sin audio (limitación documentada, no solicitada como prioritaria).
 
-El objetivo de V2 no es rehacer el proyecto, sino corregir, completar y explicar mejor lo que ya existe.
+El objetivo de V2 fue corregir, completar y explicar mejor lo que ya existía, sin rehacer el proyecto.
 
 ---
 
@@ -40,14 +40,14 @@ El objetivo de V2 no es rehacer el proyecto, sino corregir, completar y explicar
 - El laboratorio ejecutaba los experimentos en el hilo de la interfaz.
 - CSV compartía el directorio del usuario con las pruebas y no detectaba errores de escritura.
 - `QSettings` se leían pero no se aplicaban.
-- UTF-8 dañado en textos (`Â·`, `sincronizaciÃ³n`, `hÃ©roes`, `MÃºtex`, etc.).
+- UTF-8 dañado en textos (`·`, `sincronización`, `héroes`, `Mútex`, etc.).
 - Dos hojas de estilo duplicadas (`styles/dark.qss` y `resources/styles/dark.qss`).
 
 ---
 
-## 2. Etapa 1 — Núcleo crítico (COMPLETADA)
+## 2. Etapa 1 — Núcleo crítico (COMPLETADA Y COMMITEADA)
 
-### Cambios implementados
+Commit local: `fix(v2): consolidar daño efectivo, ciclo de vida y recursos compartidos` (`63f3c2f`).
 
 | Archivo | Cambio |
 |---|---|
@@ -67,42 +67,74 @@ El objetivo de V2 no es rehacer el proyecto, sino corregir, completar y explicar
 | `src/persistence/CsvRepository.h/.cpp` | Constructor aislado para pruebas, escritura atómica con `QSaveFile`, `lastError()`, `saveMatch`/`saveExperiment` con resultado booleano, `Cancelado` como resultado no persistible. |
 | `src/ui/MainWindow.cpp` | UTF-8 corregido, versión 2.0, guardado único (`resultSaved_`) y cancelación excluida de resultados. |
 
-### Verificación de la etapa 1
+Verificación: compilación correcta y **30/30 pruebas V1** en 24,23 s.
+
+---
+
+## 3. Etapa 2 — Concurrencia y laboratorio (COMPLETADA)
+
+- `ExperimentRunner` acepta `std::stop_token` y una callback de progreso real; los seis experimentos informan `ExperimentStatus` y estados de hilo.
+- `ExperimentWorker` (`QThread`) ejecuta el laboratorio fuera del hilo GUI; `requestCancel()` solo señala el `stop_source`.
+- `LaboratoryWidget` muestra progreso, estados y cancelación sin bloquear la interfaz.
+- `SpinLock::try_lock()` contabiliza los intentos fallidos; la contención mostrada es medida, no estimada.
+- `monitorExperiment()` notifica mientras queden recursos y hilos esperando.
+- **Error encontrado durante las pruebas:** el mútex, el `condition_variable` y los contadores del monitor se destruían al salir de la rama `if` antes de que terminaran los hilos que los capturaban por referencia. Se corrigió uniendo los hilos dentro de cada rama; ya no hay uso después de destrucción.
+- Se consolidó la hoja de estilo en `resources/styles/dark.qss` y se eliminó el duplicado `styles/dark.qss`.
+
+---
+
+## 4. Etapa 3 — Interfaz y configuración (COMPLETADA)
+
+- `BattleWidget` incorpora pestañas técnicas con tablas que se actualizan sin reconstruir widgets.
+- `GameScene` muestra avisos `Telegraph`, pistas `Hint`, reposiciones `Replenish` y daño/curación efectivos; los efectos son configurables.
+- `fitInView()` ajusta la arena a cualquier tamaño de ventana.
+- Foco de teclado explícito para el combate manual; botones y teclas respetan alcance, cooldown y pausa.
+- `QSettings` se aplican realmente: resolución, pantalla completa, velocidad y efectos.
+- Versión mostrada: **2.0**. Guardado único de resultados; las partidas canceladas no se persisten ni se muestran como derrota.
+
+---
+
+## 5. Etapa 4 — Pruebas, empaquetado y documentación (COMPLETADA)
+
+- `tests/test_battlesync.cpp` pasó de 30 a **50 pruebas**: reloj acumulativo, daño detallado, cancelación, finalización idempotente, eventos finales, devolución de pociones, curación efectiva, estación RAII, cola cancelable y con desbordamiento, eventos críticos, seis experimentos V2 y CSV aislado.
+- **Errores detectados y corregidos durante esta etapa:**
+  1. Los eventos `Reward` se perdían porque la cola se cerraba antes de `grantRewards()`. `finalizeBattle()` une los hilos, reparte recompensas y solo después cierra la cola.
+  2. La aserción posterior a `HealingStation::shutdown()` era incorrecta; `release()` es idempotente tras el cierre.
+  3. `monitorExperiment()` podía quedarse esperando aunque quedasen recursos; se ajustó la notificación.
+  4. La prueba 13 era sensible al timing; se estabilizó con barrera y sección de 10 us.
+  5. La prueba 40 usaba un `stop_source` distinto del `jthread`; se corrigió para usar `consumer.get_stop_source()`.
+  6. La demo sin mútex podía no reproducir la pérdida; se añadió una barrera de lectura para que ambas lecturas ocurran antes de cualquier escritura.
+  7. Los nombres de estado esperados en pruebas y documentación eran `Superado`; el valor real coherente es `Correcto`.
+- Se retiró toda instrumentación de depuración (`MARK`/`MON`/contadores temporales).
+- Compilación y CTest en Debug y Release: **50/50**.
+- `dist/BattleSync/` regenerado con `windeployqt --release --no-translations`; ejecutable iniciado y ventana verificada.
+- Documentación actualizada: `README.md`, `PROGRESO.md`, `docs/PRUEBAS.md`, `docs/ARQUITECTURA.md`, `docs/RECURSOS_Y_LICENCIAS.md` y nuevo `docs/MEJORAS_V2.md`.
+
+---
+
+## 6. Verificación final
 
 ```powershell
 $env:PATH = 'C:\Qt\Tools\mingw1310_64\bin;C:\Qt\6.12.0\mingw_64\bin;' + $env:PATH
 cmake --build build/Debug -j 4
 ctest --test-dir build/Debug --output-on-failure
+cmake --build build-release -j 4
+ctest --test-dir build-release --output-on-failure
 ```
 
-Resultado: compilación correcta y **30/30 pruebas V1** en 24,23 s.  
-No se han añadido aún las pruebas específicas de V2.
+| Configuración | Resultado | Tiempo CTest |
+|---|---|---|
+| Debug (MinGW Makefiles) | **50/50**, 0 fallos | 31,26 s |
+| Release (Ninja) | **50/50**, 0 fallos | 33,71 s |
+
+Ejecutable distribuible: `dist/BattleSync/BattleSync.exe` (iniciado correctamente; título de ventana «BattleSync · Concurrent Boss Battle»).
+
+### Verificación visual pendiente
+No se dispone de una sesión gráfica interactiva para revisar manualmente cada pestaña, efecto y transición. La ventana y el título se confirmaron por automatización, pero queda pendiente una revisión humana de: pestañas técnicas, `fitInView()` al redimensionar, efectos `Telegraph/Hint/Replenish`, foco de teclado y persistencia de `QSettings` entre reinicios.
 
 ---
 
-## 3. Etapas pendientes
-
-### Etapa 2 — Concurrencia y laboratorio
-- Pasar los seis experimentos a un trabajador `QThread` cancelable con progreso real.
-- Añadir estados de hilo reales al resultado del laboratorio y a la tabla de la UI.
-- Corregir UTF-8 de `ExperimentRunner.cpp` y consolidar estilos duplicados.
-
-### Etapa 3 — Interfaz y configuración
-- Panel técnico con pestañas y tablas actualizables sin reconstruir.
-- `QGraphicsView` ajustable, sprites/efectos y avisos de área.
-- Aplicar `QSettings` (resolución, pantalla completa, velocidad y efectos).
-- Verificar foco de teclado y botones de combate manual.
-
-### Etapa 4 — Pruebas y distribución
-- Ampliar `tests/test_battlesync.cpp` con casos V2 (reloj, daño efectivo, finalización, estación, pociones, cola, CSV aislado, laboratorio).
-- Repetir CTest en Debug y Release.
-- Regenerar `dist/BattleSync/` y verificar ejecución real.
-- Actualizar `README.md`, `docs/*.md` y crear `docs/MEJORAS_V2.md`.
-- Commits locales descriptivos. **Sin push ni merge.**
-
----
-
-## 4. Estado de compilación y artefactos
+## 7. Estado de artefactos
 
 ### Debug
 - Generador: MinGW Makefiles.
@@ -112,14 +144,15 @@ No se han añadido aún las pruebas específicas de V2.
 
 ### Release
 - Generador: Ninja.
-- Pendiente de recompilación con los cambios V2.
+- Ejecutable: `build-release/bin/BattleSync.exe`.
+- Tests: `build-release/battlesync_tests.exe`.
 
 ### Distribución
-- `dist/BattleSync/` contiene actualmente V1. Debe regenerarse al final de V2.
+- `dist/BattleSync/` contiene la versión V2.0 con sus dependencias Qt desplegadas.
 
 ---
 
-## 5. Convenciones de trabajo
+## 8. Convenciones de trabajo
 
 - Usar Qt `C:\Qt\6.12.0\mingw_64`.
 - Usar MinGW `C:\Qt\Tools\mingw1310_64\bin\g++.exe`.

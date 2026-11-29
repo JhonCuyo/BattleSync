@@ -1,4 +1,4 @@
-# BattleSync: Concurrent Boss Battle
+# BattleSync: Concurrent Boss Battle (V2.0)
 
 Videojuego 2D en C++20 y Qt 6 Widgets que muestra, en tiempo real, cómo seis hilos reales cooperan —y compiten— durante una batalla contra **The Abyss Guardian**. Cada héroe y el jefe tienen su propio `std::jthread`; la interfaz nunca toca el estado del motor: consume instantáneas publicadas por `SimulationController` mediante un `QTimer` de 40 ms.
 
@@ -11,7 +11,7 @@ El proyecto es una demostración docente de los mecanismos de sincronización de
 - **Combate real:** cinco clases (Guerrero, Mago, Arquero, Asesino, Sanador), habilidades, cooldowns, críticos, esquivas, defensa, curación, tres fases del jefe y recompensas concurrentes.
 - **Hilos reales:** cinco héroes + jefe (`std::jthread`), barrera de inicio, pausa con `condition_variable`, cancelación con `stop_source` y apagado ordenado.
 - **Seis mecanismos de sincronización**, con modo comparativo sincronizado / no sincronizado (sin carreras de datos reales sobre memoria ordinaria).
-- **Laboratorio:** seis experimentos con parámetros configurables, resultado esperado/obtenido y registro de eventos.
+- **Laboratorio asíncrono:** seis experimentos con parámetros configurables, resultado esperado/obtenido, progreso real, estados de hilo y cancelación segura en un `QThread`.
 - **Monitor técnico:** estado de cada hilo, operación actual, recurso compartido, espera acumulada y métricas del motor.
 - **Persistencia CSV:** partidas, personajes, estadísticas, eventos y experimentos en `QStandardPaths::AppDataLocation`.
 - **Interfaz completa:** menú, configuración, batalla, laboratorio, historial con filtros/comparación/exportación, ajustes, resultados y créditos.
@@ -64,7 +64,7 @@ ctest --test-dir build/Debug --output-on-failure
 ctest --test-dir build-release --output-on-failure
 ```
 
-Las 30 pruebas obligatorias están en `tests/test_battlesync.cpp` y se registran como `BattleSyncTests` en CTest.
+Las 50 pruebas (30 de V1 + 20 de V2) están en `tests/test_battlesync.cpp` y se registran como `BattleSyncTests` en CTest. Resultado verificado: **50/50 en Debug y Release**.
 
 ### Distribución
 
@@ -101,7 +101,8 @@ También hay botones para pausa, velocidad (×0.25 a ×4), panel técnico, deten
 - `docs/SINCRONIZACION.md` — los seis mecanismos y dónde se aplican.
 - `docs/MANUAL_USUARIO.md` — uso de todas las pantallas.
 - `docs/GUIA_EXPOSICION.md` — guion de demostración en 10 minutos.
-- `docs/PRUEBAS.md` — las 30 pruebas y cómo ejecutarlas.
+- `docs/PRUEBAS.md` — las 50 pruebas y cómo ejecutarlas.
+- `docs/MEJORAS_V2.md` — errores corregidos, mejoras y verificación de V2.0.
 - `docs/INFORME_BASE.md` — memoria técnica del proyecto.
 - `docs/RECURSOS_Y_LICENCIAS.md` — origen de recursos y licencias.
 - `PROGRESO.md` — registro de avance y puntos de continuación.
@@ -110,4 +111,4 @@ También hay botones para pausa, velocidad (×0.25 a ×4), panel técnico, deten
 
 ## Estado
 
-Rama local: `feature/battlesync-complete`. No se publica ni se hace push; todos los commits son locales.
+Rama local: `feature/battlesync-v2-improvements` (V2.0). No se publica ni se hace push; todos los commits son locales. El ejecutable empaquetado está en `dist/BattleSync/BattleSync.exe`.

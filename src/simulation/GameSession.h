@@ -99,7 +99,7 @@ private:
     void applyBossDamage(int heroId, int damage, double distanceFactor = 1.0);
     void checkOutcome();
     void grantRewards();
-    void shutdownThreads(Outcome finalOutcome);
+    void shutdownThreads(Outcome finalOutcome, bool closeEvents = true);
     void publish(EventType type, int actorId, int targetId, int value,
                  const QString& text, const QString& mechanism);
     void advanceClockLocked();
