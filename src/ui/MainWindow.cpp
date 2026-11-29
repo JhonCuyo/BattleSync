@@ -17,7 +17,7 @@ namespace bs {
 
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent), controller_(this), repository_() {
-    setWindowTitle(QStringLiteral("BattleSync Â· Concurrent Boss Battle"));
+    setWindowTitle(QStringLiteral("BattleSync · Concurrent Boss Battle"));
     setWindowIcon(QIcon(QStringLiteral(":/assets/icons/logo.svg")));
 
     menu_ = new MenuWidget(this);
@@ -40,7 +40,7 @@ MainWindow::MainWindow(QWidget* parent)
     stack_->addWidget(credits_);
     setCentralWidget(stack_);
 
-    statusLabel_ = new QLabel(QStringLiteral("Listo Â· BattleSync 1.0"), this);
+    statusLabel_ = new QLabel(QStringLiteral("Listo · BattleSync 2.0"), this);
     statusBar()->addPermanentWidget(statusLabel_);
 
     connect(menu_, &MenuWidget::playRequested, this, &MainWindow::showSetup);

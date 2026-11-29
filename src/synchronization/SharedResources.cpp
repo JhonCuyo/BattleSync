@@ -12,14 +12,14 @@ PotionPool::PotionPool(int initial, bool synchronized, SynchronizationManager& s
 bool PotionPool::request(int heroId) {
     Q_UNUSED(heroId);
     if (synchronized_) {
+        std::lock_guard lock(mutex_);
         lockHeld_.fetch_add(1, std::memory_order_relaxed);
         sync_.noteLockAcquired();
-        std::lock_guard lock(mutex_);
         sync_.noteCriticalSection();
         const bool ok = potions_ > 0;
         if (ok) --potions_;
-        lockHeld_.fetch_sub(1, std::memory_order_relaxed);
         sync_.noteLockReleased();
+        lockHeld_.fetch_sub(1, std::memory_order_relaxed);
         return ok;
     }
 
@@ -32,6 +32,24 @@ bool PotionPool::request(int heroId) {
     const int total = claims_.fetch_add(1, std::memory_order_relaxed) + 1;
     if (total > initial_) sync_.noteConflict();
     return true;
+}
+
+void PotionPool::release(int heroId) {
+    Q_UNUSED(heroId);
+    if (synchronized_) {
+        std::lock_guard lock(mutex_);
+        lockHeld_.fetch_add(1, std::memory_order_relaxed);
+        sync_.noteLockAcquired();
+        sync_.noteCriticalSection();
+        potions_ = std::min(initial_, potions_ + 1);
+        sync_.noteLockReleased();
+        lockHeld_.fetch_sub(1, std::memory_order_relaxed);
+        return;
+    }
+    int observed = unsafePotions_.load(std::memory_order_relaxed);
+    while (observed < initial_
+           && !unsafePotions_.compare_exchange_weak(observed, observed + 1,
+                                                    std::memory_order_relaxed)) {}
 }
 
 int PotionPool::available() const {
@@ -69,29 +87,40 @@ bool HealingStation::acquire(std::stop_token stop, int heroId) {
     }
 
     bool admitted = false;
+    bool permitTaken = false;
     if (synchronized_) {
-        // try_acquire_for -> cancelable: ningún hilo queda bloqueado al detener.
+        // try_acquire_for sondea el stop_token: ningún hilo queda bloqueado
+        // indefinidamente cuando se detiene la partida.
         while (!stop.stop_requested()) {
             if (slots_.try_acquire_for(std::chrono::milliseconds(20))) {
                 admitted = true;
+                permitTaken = true;
                 break;
             }
         }
     } else {
-        // Sin protected: contador atómico leído y escrito por separado.
-        const int observed = unsafeOccupied_.load(std::memory_order_relaxed);
+        // Demo controlada: contador atómico leído y escrito por separado.
+        const int observed = std::max(0, unsafeOccupied_.load(std::memory_order_relaxed));
         if (observed <= capacity_) {
             std::this_thread::sleep_for(std::chrono::microseconds(400));
             unsafeOccupied_.store(observed + 1, std::memory_order_relaxed);
             admitted = true;
-            if (observed + 1 > capacity_) sync_.noteConflict();
         }
+        // Solo se registra conflicto si la ocupación observada excede la capacidad.
+        if (admitted && observed + 1 > capacity_) sync_.noteConflict();
     }
 
     {
         std::lock_guard lock(mutex_);
         waiting_.erase(heroId);
-        if (admitted && !closed_) occupied_.insert(heroId);
+        // Si la estación se cerró mientras esperábamos, devolvemos el permiso
+        // y rechazamos la entrada: nunca se entra en una estación cerrada.
+        if (admitted && closed_ && permitTaken) {
+            slots_.release();
+            admitted = false;
+            permitTaken = false;
+        }
+        if (admitted) occupied_.insert(heroId);
         changed_.notify_all();
     }
     if (!admitted) return false;
@@ -105,11 +134,19 @@ bool HealingStation::acquire(std::stop_token stop, int heroId) {
 void HealingStation::release(int heroId) {
     {
         std::lock_guard lock(mutex_);
+        // erase devuelve 0 si el héroe nunca entró o si ya se liberó: evita
+        // liberar dos veces el mismo permiso.
         if (occupied_.erase(heroId) == 0) return;
         changed_.notify_all();
     }
-    if (synchronized_) slots_.release();
-    else unsafeOccupied_.fetch_sub(1, std::memory_order_relaxed);
+    if (synchronized_) {
+        slots_.release();
+    } else {
+        int observed = unsafeOccupied_.load(std::memory_order_relaxed);
+        while (observed > 0
+               && !unsafeOccupied_.compare_exchange_weak(observed, observed - 1,
+                                                         std::memory_order_relaxed)) {}
+    }
     sync_.noteLockReleased();
     lockHeld_.fetch_sub(1, std::memory_order_relaxed);
 }
@@ -125,9 +162,17 @@ void HealingStation::shutdown() {
         changed_.notify_all();
     }
     if (synchronized_) {
-        for (std::size_t i = 0; i < held; ++i) slots_.release();
+        for (std::size_t i = 0; i < held; ++i) {
+            slots_.release();
+            sync_.noteLockReleased();
+            lockHeld_.fetch_sub(1, std::memory_order_relaxed);
+        }
     } else {
         unsafeOccupied_.store(0, std::memory_order_relaxed);
+        for (std::size_t i = 0; i < held; ++i) {
+            sync_.noteLockReleased();
+            lockHeld_.fetch_sub(1, std::memory_order_relaxed);
+        }
     }
 }
 

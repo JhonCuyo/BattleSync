@@ -18,12 +18,18 @@ class BattleContext {
 public:
     virtual ~BattleContext() = default;
 
-    virtual bool attackBoss(int heroId, int damage, bool special) = 0;
-    virtual bool requestPotion(int heroId) = 0;
+    // Devuelve el daño efectivo aplicado (0 si la acción no fue posible).
+    virtual int attackBoss(int heroId, int damage, bool special) = 0;
+    // Devuelve la curación efectiva aplicada por la poción (0 si se devuelve).
+    virtual int requestPotion(int heroId) = 0;
     virtual bool requestStation(int heroId) = 0;
     virtual void releaseStation(int heroId) = 0;
-    virtual bool healAlly(int fromId, int targetId, int amount) = 0;
+    // Devuelve la curación efectiva aplicada al aliado.
+    virtual int healAlly(int fromId, int targetId, int amount) = 0;
     virtual int heroHp(int heroId) const = 0;
+    virtual int heroMaxHp(int heroId) const = 0;
+    virtual int attackRange(int heroId) const = 0;
+    virtual bool inAttackRange(int heroId) const = 0;
     virtual int weakestAlly(int fromId) const = 0;
     virtual void grantReward(int heroId) = 0;
 

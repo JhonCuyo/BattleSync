@@ -53,6 +53,7 @@ private:
     QVector<GameEvent> currentEvents_;
     GameConfiguration lastConfiguration_;
     QString currentMatchId_;
+    bool resultSaved_ = false;
 };
 
 } // namespace bs

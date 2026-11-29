@@ -11,12 +11,13 @@ namespace {
 constexpr double kArenaCenterX = 480.0;
 constexpr double kArenaCenterY = 150.0;
 
-void stepTowards(Character& hero, BattleContext& ctx, double maxRange) {
+void stepTowards(Character& hero, BattleContext& ctx) {
+    const double maxRange = static_cast<double>(ctx.attackRange(hero.id()));
     const double dx = kArenaCenterX - hero.x();
     const double dy = kArenaCenterY + 60.0 - hero.y();
     const double distance = std::hypot(dx, dy);
     if (distance > maxRange) {
-        const double scale = 18.0 / std::max(1.0, distance);
+        const double scale = 16.0 / std::max(1.0, distance);
         hero.moveBy(dx * scale, dy * scale);
         ctx.setOperation(hero.id(), QStringLiteral("Acercándose al jefe"));
     }
@@ -51,7 +52,7 @@ void Warrior::think(BattleContext& ctx) {
         return;
     }
 
-    stepTowards(*this, ctx, 145.0);
+    stepTowards(*this, ctx);
     attackBoss(ctx, true);
     ctx.waitTick(std::chrono::milliseconds(attackIntervalMs()));
 }
@@ -62,7 +63,7 @@ Mage::Mage(int id, double x, double y)
 void Mage::think(BattleContext& ctx) {
     if (!isAlive()) return;
     if (recoverWithPotion(ctx) || useHealingStation(ctx)) return;
-    stepTowards(*this, ctx, 520.0);
+    stepTowards(*this, ctx);
     ctx.setOperation(id(), QStringLiteral("Canalizando magia arcana"));
     if (!attackBoss(ctx, true)) ctx.waitTick(std::chrono::milliseconds(240));
     else ctx.waitTick(std::chrono::milliseconds(attackIntervalMs()));
@@ -74,7 +75,7 @@ Archer::Archer(int id, double x, double y)
 void Archer::think(BattleContext& ctx) {
     if (!isAlive()) return;
     if (recoverWithPotion(ctx) || useHealingStation(ctx)) return;
-    stepTowards(*this, ctx, 620.0);
+    stepTowards(*this, ctx);
     ctx.setOperation(id(), QStringLiteral("Apuntando con el arco"));
     const bool special = specialReady(ctx) && ctx.random01() < 0.30;
     if (special) {
@@ -91,7 +92,7 @@ Assassin::Assassin(int id, double x, double y)
 void Assassin::think(BattleContext& ctx) {
     if (!isAlive()) return;
     if (recoverWithPotion(ctx) || useHealingStation(ctx)) return;
-    stepTowards(*this, ctx, 135.0);
+    stepTowards(*this, ctx);
     ctx.setOperation(id(), QStringLiteral("Moviéndose en sigilo"));
     if (specialReady(ctx) && ctx.random01() < 0.24) {
         publishSimple(*this, ctx, EventType::Special,
@@ -112,13 +113,12 @@ void Healer::think(BattleContext& ctx) {
     if (weak >= 0 && specialReady(ctx) && ctx.random01() < 0.55) {
         setState(HeroState::Healing);
         ctx.setOperation(id(), QStringLiteral("Curación grupal"));
-        for (int i = 0; i < 5; ++i) {
-            const int before = ctx.heroHp(i);
-            if (ctx.healAlly(id(), i, 28)) noteHealing(ctx.heroHp(i) - before);
-        }
+        int totalApplied = 0;
+        for (int i = 0; i < 5; ++i) totalApplied += ctx.healAlly(id(), i, 28);
         armSpecial(ctx);
         publishSimple(*this, ctx, EventType::Heal,
-                      QStringLiteral("%1: curación grupal (+28 HP a cada aliado)").arg(name()));
+                      QStringLiteral("%1: curación grupal (+%2 HP efectivos)")
+                          .arg(name()).arg(totalApplied));
         ctx.waitTick(std::chrono::milliseconds(500));
         return;
     }
@@ -126,18 +126,17 @@ void Healer::think(BattleContext& ctx) {
     if (weak >= 0 && ctx.random01() < 0.70) {
         setState(HeroState::Healing);
         ctx.setOperation(id(), QStringLiteral("Asistiendo a aliado"));
-        const int before = ctx.heroHp(weak);
-        if (ctx.healAlly(id(), weak, 20)) {
-            noteHealing(ctx.heroHp(weak) - before);
+        const int applied = ctx.healAlly(id(), weak, 20);
+        if (applied > 0) {
             publishSimple(*this, ctx, EventType::Heal,
-                          QStringLiteral("%1 cura a un aliado (+20 HP)").arg(name()));
+                          QStringLiteral("%1 cura a un aliado (+%2 HP)").arg(name()).arg(applied));
         }
         ctx.waitTick(std::chrono::milliseconds(420));
         return;
     }
 
     if (useHealingStation(ctx)) return;
-    stepTowards(*this, ctx, 480.0);
+    stepTowards(*this, ctx);
     if (!attackBoss(ctx, false)) ctx.waitTick(std::chrono::milliseconds(220));
     else ctx.waitTick(std::chrono::milliseconds(attackIntervalMs()));
 }

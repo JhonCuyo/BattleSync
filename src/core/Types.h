@@ -9,8 +9,25 @@ enum class HeroClass { Warrior, Mage, Archer, Assassin, Healer };
 enum class HeroState { Idle, Moving, Attacking, ReceivingDamage, Defending, Healing, WaitingResource, UsingResource, Eliminated };
 enum class BossPhase { Guardian, Fury, Abyss, Defeated };
 enum class GameMode { Automatic, Manual };
-enum class Outcome { Ongoing, Victory, Defeat };
-enum class EventType { Attack, Special, Critical, Damage, Heal, Potion, Station, Reward, Phase, HeroDown, BossDown, Victory, System, Synchronization, Conflict, Input, Projectile };
+enum class Outcome { Ongoing, Victory, Defeat, Cancelled };
+// Ciclo de vida explícito de una partida (V2.0).
+enum class BattlePhase { Preparing, Running, Paused, Finalizing, Victory, Defeat, Cancelled };
+enum class ExperimentStatus { Running, Passed, ExpectedMismatch, NotReproduced, UnexpectedError, Cancelled };
+enum class EventType { Attack, Special, Critical, Damage, Heal, Potion, Station, Reward, Phase,
+                       HeroDown, BossDown, Victory, System, Synchronization, Conflict, Input,
+                       Projectile, Telegraph, Hint, Replenish };
+
+// Resultado coherente de una operación de curación (V2.0).
+struct HealResult {
+    int requested = 0;
+    int applied = 0;
+    bool accepted = false;   // la petición cupo íntegramente
+    bool rejected = false;   // no se aplicó nada
+};
+
+QString battlePhaseName(BattlePhase phase);
+QString outcomeName(Outcome outcome);
+QString experimentStatusName(ExperimentStatus status);
 
 QString heroClassName(HeroClass c);
 QString heroStateName(HeroState s);
@@ -100,6 +117,7 @@ struct GlobalStatsSnapshot {
 
 struct GameSnapshot {
     Outcome outcome = Outcome::Ongoing;
+    BattlePhase lifecycle = BattlePhase::Preparing;
     GameMode mode = GameMode::Automatic;
     bool synchronization = true;
     bool paused = false;

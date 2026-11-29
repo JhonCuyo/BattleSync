@@ -20,6 +20,8 @@ public:
     PotionPool(int initial, bool synchronized, SynchronizationManager& sync);
 
     bool request(int heroId);
+    // Devuelve una poción concedida que no pudo completarse (curación rechazada).
+    void release(int heroId);
     int available() const;
     ResourceSnapshot snapshot(int capacity, int occupied, int waiting,
                               bool chestOpen, int chestRemaining, int rewards) const;
@@ -63,6 +65,21 @@ private:
     bool closed_ = false;
     std::atomic<int> unsafeOccupied_{0};
     std::atomic<int> lockHeld_{0};
+};
+
+// RAII para permisos de la estación: garantiza una única liberación.
+class StationPermit {
+public:
+    explicit StationPermit(HealingStation& station, int heroId, bool active = true)
+        : station_(station), heroId_(heroId), active_(active) {}
+    ~StationPermit() { if (active_) station_.release(heroId_); }
+    StationPermit(const StationPermit&) = delete;
+    StationPermit& operator=(const StationPermit&) = delete;
+    bool active() const { return active_; }
+private:
+    HealingStation& station_;
+    int heroId_;
+    bool active_;
 };
 
 struct RewardItem {

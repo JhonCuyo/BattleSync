@@ -37,7 +37,10 @@ public:
     HeroSnapshot snapshot(int elapsedMs, bool manual) const;
 
     bool takeDamage(int amount);
+    // Devuelve true solo si la petición cupo íntegramente (compatibilidad V1).
     bool heal(int amount);
+    // Operación atómica V2: informa de la curación realmente aplicada.
+    HealResult healDetailed(int amount);
     void setState(HeroState state);
     void moveBy(double dx, double dy);
     double x() const;
@@ -68,14 +71,19 @@ public:
     void setDefending(bool value) { defending_.store(value, std::memory_order_relaxed); }
 
     // Permite que las órdenes del teclado usen exactamente el mismo cálculo
-    // de daño y el mismo mecanismo que la IA automática.
-    bool performAttack(BattleContext& ctx, bool special) { return attackBoss(ctx, special); }
+    // de daño y el mismo mecanismo que la IA automática. forceSpecial evita
+    // la probabilidad aleatoria: si Q está disponible, se ejecuta siempre.
+    bool performAttack(BattleContext& ctx, bool special, bool forceSpecial = false) {
+        return attackBoss(ctx, special, forceSpecial);
+    }
+    bool canUseSpecial(const BattleContext& ctx) const { return specialReady(ctx); }
+    void triggerSpecialCooldown(const BattleContext& ctx) { armSpecial(ctx); }
 
 protected:
     // Comportamiento compartido de la IA automática.
     bool recoverWithPotion(BattleContext& ctx);
     bool useHealingStation(BattleContext& ctx);
-    bool attackBoss(BattleContext& ctx, bool allowSpecial);
+    bool attackBoss(BattleContext& ctx, bool allowSpecial, bool forceSpecial = false);
     void wander(BattleContext& ctx, double dx, double dy);
     bool specialReady(const BattleContext& ctx) const;
     void armSpecial(const BattleContext& ctx);

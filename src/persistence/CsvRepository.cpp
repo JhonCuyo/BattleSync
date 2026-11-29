@@ -1,6 +1,7 @@
 #include "CsvRepository.h"
 #include <QDir>
 #include <QFile>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QTextStream>
 #include <algorithm>
@@ -21,11 +22,19 @@ const char* kEventsHeader =
     "partida_id,evento_id,tiempo_ms,tipo,actor,objetivo,valor,texto,mecanismo";
 const char* kExperimentsHeader =
     "id,fecha,experimento,configuracion,sincronizado,esperado,obtenido,resultado,detalles";
+
+QString defaultDirectory() {
+    QString path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (path.isEmpty()) path = QDir::homePath() + QStringLiteral("/BattleSync");
+    return path;
+}
 } // namespace
 
-CsvRepository::CsvRepository() {
-    directory_ = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    if (directory_.isEmpty()) directory_ = QDir::homePath() + QStringLiteral("/BattleSync");
+CsvRepository::CsvRepository() : CsvRepository(defaultDirectory()) {}
+
+CsvRepository::CsvRepository(const QString& directory)
+    : directory_(QDir::cleanPath(directory)) {
+    if (directory_.isEmpty()) directory_ = defaultDirectory();
     QDir().mkpath(directory_);
     ensureHeaders();
 }
@@ -107,29 +116,65 @@ QVector<QStringList> CsvRepository::readRows(const QString& path) {
     return rows;
 }
 
-static void appendLine(const QString& path, const QStringList& fields) {
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) return;
-    QTextStream stream(&file);
-    stream.setEncoding(QStringConverter::Utf8);
-    for (int i = 0; i < fields.size(); ++i) {
-        if (i) stream << u',';
-        stream << bs::CsvRepository::escapeField(fields.at(i));
+bool CsvRepository::appendLines(const QString& path, const QStringList& lines, QString* error) {
+    QByteArray existing;
+    QFile input(path);
+    if (input.exists()) {
+        if (!input.open(QIODevice::ReadOnly)) {
+            if (error) *error = input.errorString();
+            return false;
+        }
+        existing = input.readAll();
+        input.close();
+        if (!existing.isEmpty() && !existing.endsWith('\n')) existing.append('\n');
     }
-    stream << u'\n';
+
+    // QSaveFile: se escribe un archivo temporal y se reemplaza el original
+    // solo si todo el contenido se escribió correctamente.
+    QSaveFile output(path);
+    output.setDirectWriteFallback(false);
+    if (!output.open(QIODevice::WriteOnly)) {
+        if (error) *error = output.errorString();
+        return false;
+    }
+    output.write(existing);
+    QTextStream stream(&output);
+    stream.setEncoding(QStringConverter::Utf8);
+    for (const auto& line : lines) stream << line << u'\n';
     stream.flush();
+    if (!output.commit()) {
+        if (error) *error = output.errorString();
+        return false;
+    }
+    return true;
 }
 
-void CsvRepository::saveMatch(const QString& matchId, const GameSnapshot& snapshot,
+namespace {
+QString joinFields(const QStringList& fields) {
+    QStringList escaped;
+    escaped.reserve(fields.size());
+    for (const auto& field : fields) escaped.push_back(CsvRepository::escapeField(field));
+    return escaped.join(u',');
+}
+} // namespace
+
+bool CsvRepository::saveMatch(const QString& matchId, const GameSnapshot& snapshot,
                               const QVector<GameEvent>& events) {
     std::lock_guard lock(mutex_);
     ensureHeaders();
+    lastError_.clear();
+    if (snapshot.outcome == Outcome::Ongoing || snapshot.outcome == Outcome::Cancelled) {
+        lastError_ = QStringLiteral("Partida no finalizada: no se persiste");
+        return false;
+    }
+
     const QString date = QDateTime::currentDateTime().toString(Qt::ISODate);
     const QString outcome = snapshot.outcome == Outcome::Victory ? QStringLiteral("Victoria")
                           : snapshot.outcome == Outcome::Defeat ? QStringLiteral("Derrota")
-                                                                : QStringLiteral("En curso");
+                                                                : QStringLiteral("Cancelado");
 
-    appendLine(matchesPath(), {
+    QStringList matchLines;
+    matchLines << joinFields({
         matchId, date,
         snapshot.mode == GameMode::Manual ? QStringLiteral("Manual") : QStringLiteral("Automático"),
         snapshot.synchronization ? QStringLiteral("Activada") : QStringLiteral("Desactivada"),
@@ -141,10 +186,11 @@ void CsvRepository::saveMatch(const QString& matchId, const GameSnapshot& snapsh
         QString::number(snapshot.stats.threadsActive), QString::number(snapshot.stats.threadsWaiting)
     });
 
+    QStringList characterLines;
     for (const auto& hero : snapshot.heroes) {
         QStringList items;
         for (int id : hero.inventory) items << QString::number(id);
-        appendLine(charactersPath(), {
+        characterLines << joinFields({
             matchId, hero.name, heroClassName(hero.heroClass), QString::number(hero.hp),
             QString::number(hero.maxHp), QString::number(hero.damageDealt),
             QString::number(hero.damageTaken), QString::number(hero.healingDone),
@@ -154,27 +200,36 @@ void CsvRepository::saveMatch(const QString& matchId, const GameSnapshot& snapsh
         });
     }
 
-    appendLine(statisticsPath(), {
-        matchId, QString::number(snapshot.sync.lockAcquisitions),
-        QString::number(snapshot.sync.lockReleases),
-        QString::number(snapshot.sync.messagesPublished),
-        QString::number(snapshot.sync.messagesProcessed),
-        QString::number(snapshot.sync.criticalSections),
-        QString::number(snapshot.sync.spinOperations),
-        QString::number(snapshot.stats.totalDamage),
-        QString::number(snapshot.stats.totalHealing)
-    });
+    const QStringList statisticsLines {
+        joinFields({
+            matchId, QString::number(snapshot.sync.lockAcquisitions),
+            QString::number(snapshot.sync.lockReleases),
+            QString::number(snapshot.sync.messagesPublished),
+            QString::number(snapshot.sync.messagesProcessed),
+            QString::number(snapshot.sync.criticalSections),
+            QString::number(snapshot.sync.spinOperations),
+            QString::number(snapshot.stats.totalDamage),
+            QString::number(snapshot.stats.totalHealing)
+        })
+    };
 
+    QStringList eventLines;
     const int limit = std::min(static_cast<int>(events.size()), 250);
     for (int i = 0; i < limit; ++i) {
         const auto& event = events.at(i);
-        appendLine(eventsPath(), {
+        eventLines << joinFields({
             matchId, QString::number(event.id), QString::number(event.elapsedMs),
             eventTypeName(event.type), QString::number(event.actorId),
             QString::number(event.targetId), QString::number(event.value),
             event.text, event.mechanism
         });
     }
+
+    bool ok = appendLines(matchesPath(), matchLines, &lastError_);
+    ok = appendLines(charactersPath(), characterLines, &lastError_) && ok;
+    ok = appendLines(statisticsPath(), statisticsLines, &lastError_) && ok;
+    ok = appendLines(eventsPath(), eventLines, &lastError_) && ok;
+    return ok;
 }
 
 QVector<MatchRecord> CsvRepository::loadMatches() const {
@@ -182,7 +237,7 @@ QVector<MatchRecord> CsvRepository::loadMatches() const {
     QVector<MatchRecord> matches;
     QHash<QString, int> index;
     for (const auto& row : readRows(matchesPath())) {
-        if (row.size() < 11) continue;
+        if (row.size() < 16) continue;
         MatchRecord match;
         match.id = row.value(0);
         match.date = row.value(1);
@@ -239,20 +294,23 @@ QVector<MatchRecord> CsvRepository::loadMatches() const {
     return matches;
 }
 
-void CsvRepository::saveExperiment(const ExperimentRecord& record) {
+bool CsvRepository::saveExperiment(const ExperimentRecord& record) {
     std::lock_guard lock(mutex_);
     ensureHeaders();
-    appendLine(experimentsPath(), {
-        record.id, record.date, record.experiment, record.configuration,
-        record.synchronized, record.expected, record.obtained, record.passed, record.details
-    });
+    lastError_.clear();
+    return appendLines(experimentsPath(), {
+        joinFields({
+            record.id, record.date, record.experiment, record.configuration,
+            record.synchronized, record.expected, record.obtained, record.passed, record.details
+        })
+    }, &lastError_);
 }
 
 QVector<ExperimentRecord> CsvRepository::loadExperiments() const {
     std::lock_guard lock(mutex_);
     QVector<ExperimentRecord> records;
     for (const auto& row : readRows(experimentsPath())) {
-        if (row.size() < 8) continue;
+        if (row.size() < 9) continue;
         ExperimentRecord record;
         record.id = row.value(0);
         record.date = row.value(1);

@@ -1,286 +1,129 @@
 # PROGRESO DE BATTLESYNC
 
-**Estado:** Desarrollo reanudado y completado funcionalmente; quedan únicamente los commits locales.  
-**Fecha de la pausa:** 28/11/2026. **Reanudación:** 29/11/2026.  
-**Rama local:** `feature/battlesync-complete` (creada, **sin commits**, sin push).  
-**Directorio:** `C:\Users\USER\BattleSync`.
+**Estado actual:** V2.0 en desarrollo. Etapa 1 (núcleo crítico) completada y verificada.  
+**Rama activa:** `feature/battlesync-v2-improvements` (local; **sin push ni merge**).  
+**Rama base:** `feature/battlesync-complete` (V1 terminada: commits `3147b22` y `1064875`).  
+**Directorio:** `C:\Users\USER\BattleSync`.  
+**Fecha:** 29/11/2026.
 
 ---
 
-## 1. Funcionalidades completadas
+## 0. Línea base confirmada (V1.0)
 
-### Infraestructura y build
-- Proyecto CMake con C++20 y Qt 6 Widgets.
-- Targets configurados:
-  - `battlesync_core` (biblioteca estática).
-  - `BattleSync` (ejecutable con QRC y QSS).
-  - `battlesync_tests` (30 pruebas, registradas en CTest).
-- Toolchain confirmada:
-  - Qt `C:\Qt\6.12.0\mingw_64`.
-  - MinGW `C:\Qt\Tools\mingw1310_64\bin\g++.exe` (13.1.0).
-  - CMake 3.29.2.
-  - `windeployqt` disponible (aún no ejecutado).
-- Generador original de recursos SVG: `scripts/generate_assets.py` (26 recursos).
+Antes de iniciar V2 se verificó el estado real del proyecto:
 
-### Motor de simulación
-- `GameConfiguration`, `Types`, `GameEvent`.
-- Cinco héroes reales con hilos propios (`std::jthread`):
-  - Guerrero, Mago, Arquero, Asesino, Sanador.
-- Jefe con hilo propio, tres fases (`Guardian`, `Fury`, `Abyss`) y derrota.
-- Combate real: daño, críticos, esquivas, habilidades, cooldowns, defensa, curación.
-- IA automática y modo manual con cola de comandos.
-- Pausa/reanudación con `condition_variable`, cancelación con `stop_source`, reinicio de partida.
-- Recursos compartidos: pociones, estación de curación, cofre de recompensas.
-- Recompensas concurrentes e inventario.
-- `SimulationController` con `QTimer` de 40 ms; los hilos de juego nunca tocan widgets.
+- `git status` limpio en `feature/battlesync-complete`.
+- Debug: `ctest --test-dir build/Debug --output-on-failure` → **30/30**.
+- Release: `ctest --test-dir build-release --output-on-failure` → **30/30**.
+- `dist/BattleSync/` generado con `windeployqt --release --no-translations`.
+- `scripts/build.ps1` probado en Debug y Release.
+- Programa ejecutado y ventana «BattleSync · Concurrent Boss Battle» verificada por UI Automation.
+- Sin audio (limitación documentada, no solicitada como prioritaria).
 
-### Sincronización (seis mecanismos)
-- Mútex (`std::mutex` / `std::lock_guard`).
-- Semáforos (`std::counting_semaphore`, `release`/`acquire`).
-- Monitores (`mutex` + `condition_variable` + predicado).
-- Spinlocks (`SpinLock` basado en `std::atomic_flag`).
-- Paso de mensajes (`MessageQueue<T>` + `EventDispatcher`).
-- Operaciones atómicas (`std::atomic`, `fetch_add`, `compare_exchange`).
-- `SynchronizationManager`, `ThreadMonitor`, `StatisticsManager`.
-
-### Laboratorio
-- Seis experimentos funcionales implementados en `ExperimentRunner`.
-- Comparación sincronizada / no sincronizada sin carreras de datos reales sobre memoria ordinaria.
-- Registro de resultados y persistencia de experimentos en CSV.
-- Widget de laboratorio con selección de experimento, parámetros, hilos, resultado y log.
-
-### Persistencia
-- `CsvRepository` con `QStandardPaths`:
-  - `partidas.csv`
-  - `personajes.csv`
-  - `estadisticas.csv`
-  - `eventos.csv`
-  - `experimentos.csv`
-- Escape CSV e historial con filtros, detalle, comparación y exportación.
-
-### Interfaz
-- Menú principal, configuración, combate, panel técnico, laboratorio, historial, ajustes, resultados y créditos.
-- Escena `QGraphicsScene` / `QGraphicsView` con sprites, efectos y texto flotante.
-- Tema oscuro `styles/dark.qss` integrado por QRC.
-- Monitor técnico en tiempo real: hilos, operación, recurso, espera, métricas.
-
-### Pruebas
-- `tests/test_battlesync.cpp` contiene las 30 pruebas obligatorias.
-- CTest ejecuta `BattleSyncTests`.
+El objetivo de V2 no es rehacer el proyecto, sino corregir, completar y explicar mejor lo que ya existe.
 
 ---
 
-## 2. Archivos creados
+## 1. Auditoría inicial de V2
 
-### Configuración y recursos
-- `CMakeLists.txt`
-- `resources/resources.qrc`
-- `resources/styles/dark.qss`
-- `styles/dark.qss`
-- `scripts/generate_assets.py`
-- `assets/backgrounds/menu.svg`, `assets/backgrounds/arena.svg`
-- `assets/bosses/guardian.svg`
-- `assets/characters/{warrior,mage,archer,assassin,healer}.svg`
-- `assets/icons/{logo,clock,shield,potion,chest,healing_station,skill_warrior,skill_mage,skill_archer,skill_assassin,skill_healer}.svg`
-- `assets/effects/{slash,magic,arrow,projectile,heal,ring,ember}.svg`
+### Problemas críticos detectados
+1. `GameSession::attackBoss()` consultaba la vida del jefe antes de aplicar el daño; el evento podía informar un valor distinto del aplicado.
+2. La finalización podía publicar una instantánea antes de unir los hilos y antes de repartir recompensas.
+3. `HealingStation` permitía entrar después del cierre, podía filtrar permisos y registraba métricas antes de adquirir realmente el bloqueo.
+4. Las pociones se concedían aunque la curación fuese rechazada; no había devolución del permiso.
+5. `Character::heal()` no distinguía curación solicitada de curación efectiva.
+6. El reloj multiplicaba el tiempo total acumulado por la velocidad actual: al cambiar de velocidad, el tiempo podía saltar.
+7. `MessageQueue::pop()` no despertaba de forma inmediata ante `stop_token`.
 
-### Núcleo
-- `src/main.cpp`
-- `src/core/{Types.h,Types.cpp,GameEvent.h,GameEvent.cpp,GameConfiguration.h,GameConfiguration.cpp}`
-- `src/characters/{Character.h,Character.cpp,HeroClasses.h,HeroClasses.cpp}`
-- `src/combat/{BattleContext.h,BattleContext.cpp,DamageCalculator.h,DamageCalculator.cpp,Boss.h,Boss.cpp}`
-- `src/inventory/{Inventory.h,Inventory.cpp}`
-- `src/synchronization/{SpinLock.h,MessageQueue.h,SynchronizationManager.h,SynchronizationManager.cpp,SharedResources.h,SharedResources.cpp}`
-- `src/messaging/{EventDispatcher.h,EventDispatcher.cpp}`
-- `src/monitoring/{ThreadMonitor.h,ThreadMonitor.cpp,StatisticsManager.h,StatisticsManager.cpp}`
-- `src/simulation/{GameSession.h,GameSession.cpp,SimulationController.h,SimulationController.cpp}`
-- `src/persistence/{CsvRepository.h,CsvRepository.cpp}`
-- `src/laboratory/{ExperimentRunner.h,ExperimentRunner.cpp}`
-
-### Interfaz
-- `src/ui/MainWindow.h/.cpp`
-- `src/ui/MenuWidget.h/.cpp`
-- `src/ui/SetupWidget.h/.cpp`
-- `src/ui/BattleWidget.h/.cpp`
-- `src/ui/GameScene.h/.cpp`
-- `src/ui/CharacterSprite.h/.cpp`
-- `src/ui/LaboratoryWidget.h/.cpp`
-- `src/ui/HistoryWidget.h/.cpp`
-- `src/ui/SettingsWidget.h/.cpp`
-- `src/ui/ResultsWidget.h/.cpp`
-- `src/ui/CreditsWidget.h/.cpp`
-
-### Pruebas
-- `tests/test_battlesync.cpp`
-
-### Generados / artefactos
-- `build/Debug/` (configurado, compilado, con ejecutable y tests).
-- `build-release/` (configurado con Ninja, **no compilado**).
-- `build/debug_build.log` (log histórico de errores de compilación).
+### Problemas importantes detectados
+- El modo manual usaba RNG para la habilidad Q, no respetaba bien alcance por clase y podía acumular órdenes durante la pausa.
+- El laboratorio ejecutaba los experimentos en el hilo de la interfaz.
+- CSV compartía el directorio del usuario con las pruebas y no detectaba errores de escritura.
+- `QSettings` se leían pero no se aplicaban.
+- UTF-8 dañado en textos (`Â·`, `sincronizaciÃ³n`, `hÃ©roes`, `MÃºtex`, etc.).
+- Dos hojas de estilo duplicadas (`styles/dark.qss` y `resources/styles/dark.qss`).
 
 ---
 
-## 3. Archivos modificados durante la sesión reciente
+## 2. Etapa 1 — Núcleo crítico (COMPLETADA)
 
-| Archivo | Cambio principal |
+### Cambios implementados
+
+| Archivo | Cambio |
 |---|---|
-| `src/simulation/GameSession.cpp` | Añadida la definición faltante de `Outcome GameSession::outcome() const`. |
-| `src/ui/MainWindow.cpp` | Corregidos `connect(controller_, ...)` → `connect(&controller_, ...)`. |
-| `src/ui/GameScene.cpp` | `addText(text, font, color)` sustituido por `addText(text, font)` + `setDefaultTextColor(color)`; corrección de comparaciones `int`/`size_t`. |
-| `src/ui/BattleWidget.h/.cpp` | `QTextEdit` → `QPlainTextEdit`; `setTextColor` → `setForeground` con `QBrush`; movida la lógica de recursos desde `updateMonitor` a la nueva `updateResources`. |
-| `src/ui/LaboratoryWidget.h/.cpp` | `QTextEdit` → `QPlainTextEdit`; `append` → `appendPlainText`. |
-| `src/ui/HistoryWidget.cpp` | Renombrada variable local `refresh` → `refreshButton` para evitar sombrear `HistoryWidget::refresh()`. |
-| `resources/resources.qrc` | Alias `../assets/...` para que AUTORCC resuelva correctamente los recursos. |
-| `src/laboratory/ExperimentRunner.cpp` | Corrección previa: `slots` → `permits` y llaves en `std::counting_semaphore<4> permits{capacity}`. **Además, se añadieron dos `std::fprintf(stderr, "DEBUG exp1/exp2 ...")` temporales para diagnosticar por qué los hilos de los experimentos 1 y 2 no se ejecutan.** |
-| `tests/test_battlesync.cpp` | Añadido bloque temporal de diagnóstico en la prueba 15 que imprime esperado/obtenido/tamaño de log cuando un experimento falla. |
+| `src/combat/Boss.h/.cpp` | `BossDamageResult` con lectura/escritura/daño efectivo en una sola operación; exceso de daño final ya no se cuenta como conflicto. |
+| `src/combat/BattleContext.h` | Contrato de daño y curación devuelve cantidades efectivas; nuevos métodos `heroMaxHp`, `attackRange`, `inAttackRange`. |
+| `src/combat/DamageCalculator.h/.cpp` | Alcance de ataque por clase (Warrior 90, Assassin 80, Healer 280, Mage 300, Archer 350). |
+| `src/characters/Character.h/.cpp` | `HealResult` atómico; `healDetailed()`; `takeDamage()` contabiliza daño real; ataques manuales con habilidad forzada. |
+| `src/characters/HeroClasses.cpp` | IA usa el alcance real de cada clase y la curación efectiva del Sanador. |
+| `src/synchronization/SharedResources.cpp` | `PotionPool::release()`, métricas de bloqueo registradas tras adquirir, estación con cierre seguro y `StationPermit` RAII. |
+| `src/synchronization/MessageQueue.h` | Espera cancelable con `stop_callback`, `pushCritical`, `reopen`, política de desbordamiento y contadores de descartes/consumo. |
+| `src/messaging/EventDispatcher.h` | Los eventos críticos nunca se descartan. |
+| `src/monitoring/ThreadMonitor.h` | Reinicio por partida, motivo de espera y acumulación real de milisegundos esperados. |
+| `src/monitoring/StatisticsManager.h` | `reset()` para reinicios limpios. |
+| `src/core/Types.h/.cpp` | `Outcome::Cancelled`, `BattlePhase`, `ExperimentStatus`, tipos `Telegraph`/`Hint`/`Replenish`, nombres para UI/CSV. |
+| `src/simulation/GameSession.h/.cpp` | Reloj monotónico por velocidad, ciclo de vida explícito, `finalizeBattle()`, daño efectivo, pociones devueltas, curación efectiva, reparto de recompensas tras unir hilos, aviso de AoE y daño por posición, cola de comandos con prioridad y vetos en pausa. |
+| `src/simulation/SimulationController.cpp` | Cierra la partida antes de publicar la instantánea final; drena todos los lotes de eventos; notifica cancelaciones. |
+| `src/persistence/CsvRepository.h/.cpp` | Constructor aislado para pruebas, escritura atómica con `QSaveFile`, `lastError()`, `saveMatch`/`saveExperiment` con resultado booleano, `Cancelado` como resultado no persistible. |
+| `src/ui/MainWindow.cpp` | UTF-8 corregido, versión 2.0, guardado único (`resultSaved_`) y cancelación excluida de resultados. |
 
-> **Importante:** los `fprintf` de depuración y el bloque de diagnóstico del test siguen presentes. No se han retirado ni se ha recompilado después de añadirlos.
+### Verificación de la etapa 1
 
----
+```powershell
+$env:PATH = 'C:\Qt\Tools\mingw1310_64\bin;C:\Qt\6.12.0\mingw_64\bin;' + $env:PATH
+cmake --build build/Debug -j 4
+ctest --test-dir build/Debug --output-on-failure
+```
 
-## 4. Errores encontrados
-
-### Errores de compilación ya corregidos
-1. `undefined reference to bs::GameSession::outcome() const` → corregido definiendo el método.
-2. `MainWindow::connect(bs::SimulationController&, ...)` sin `&` → corregido.
-3. `QGraphicsScene::addText` no acepta 3 argumentos en Qt 6.12 → corregido con `setDefaultTextColor`.
-4. `QTextEdit::setMaximumBlockCount` no existe → sustituido por `QPlainTextEdit`.
-5. `QTreeWidgetItem::setTextColor` no existe en Qt 6.12 → sustituido por `setForeground(c, QBrush(...))`.
-6. `refresh` local sombreaba `HistoryWidget::refresh()` → renombrado.
-7. `QPlainTextEdit::append` no existe → sustituido por `appendPlainText`.
-8. `undefined reference to bs::BattleWidget::updateResources(...)` → corregido implementando el método y separando la actualización de recursos de `updateMonitor`.
-9. Advertencias de comparación con signo mezclado corregidas con `static_cast<std::size_t>(...)`.
-
-### Fallos de pruebas pendientes
-Última ejecución (con el bloque de diagnóstico ya añadido): **19/30 pruebas correctas, 11 fallos**.
-
-1. **Prueba 07 · Curación de aliados**
-   - `FAIL: no excede la vida maxima (linea 161)`
-   - `Character::heal(1000)` devuelve `true` cuando debería devolver `false` si la cantidad supera la vida faltante. La vida se limita bien con `std::min`, pero el valor de retorno no distingue “curación parcial” de “curación excesiva”.
-
-2. **Prueba 14 · Paso de mensajes**
-   - `FAIL: 100 mensajes drenados (linea 249)`
-   - `FAIL: orden FIFO (linea 250)`
-   - El test crea `MessageQueue<int> queue(64)` y hace `push` de 100 mensajes. La política actual de `MessageQueue::push` descarta el mensaje más antiguo cuando se llena, por lo que solo quedan 64. Hay que decidir: aumentar la capacidad del test a ≥100 o cambiar la política de la cola.
-
-3. **Prueba 15 · Experimentos de concurrencia**
-   - `FAIL: experimento 1 correcto` / `FAIL: registro de eventos generado`
-     - Diagnóstico: `esperado=100 − 30 − 40 = 30 HP`, `obtenido=100 HP`, `log=0`.
-     - Los `std::jthread` de `mutexExperiment` parecen no ejecutar la sección crítica (ni siquiera el `logLine`). Se añadieron `fprintf` de depuración dentro de `attack` para confirmarlo.
-   - `FAIL: experimento 2 correcto` / `FAIL: registro de eventos generado`
-     - Diagnóstico: `esperado=Ocupación máxima ≤ 2 · todos admitidos`, `obtenido=Máximo 0 · admitidos 0/4`, `log=0`.
-     - Mismo patrón en `semaphoreExperiment`: los hilos no parecen pasar la barrera o no ejecutan `visitor`.
-   - Los experimentos 3, 4, 5 y 6 sí pasaron.
-
-4. **Prueba 21 · Derrota**
-   - `FAIL: derrota detectada`
-   - `FAIL: todos los heroes cayeron`
-   - Configuración usada: `quickConfig(true, 5000)` + `config.difficulty = 2`. La partida finaliza pero no con `Outcome::Defeat`; probablemente los héroes ganan o la lógica de muerte masiva no se activa con esa configuración. Revisar `GameSession::checkOutcome` / daño del jefe / dificultad.
-
-5. **Prueba 22 · Persistencia CSV (apareció en la última ejecución)**
-   - `FAIL: cinco personajes persistidos (linea 377)` (dos veces).
-   - No falló en la ejecución anterior (21/30). Causa probable: datos acumulados en `QStandardPaths` entre ejecuciones; la prueba asume un estado limpio. Aislar/eliminar los CSV de prueba antes de verificar o hacer la aserción independiente del historial previo.
-
-Ejecución anterior (antes del bloque de diagnóstico): **21/30, 9 fallos** (mismos fallos salvo los dos nuevos de persistencia; la prueba 15 ya fallaba igual).
-
-### Otros problemas conocidos / limitaciones
-- No hay audio; debe documentarse como limitación, no inventar archivos de sonido.
-- No se ha verificado visualmente la aplicación.
-- No se ha compilado Release ni ejecutado `windeployqt`.
-- No se ha creado documentación (`README.md`, `docs/*.md`, `.gitignore`, `scripts/build.ps1`).
-- No hay commits locales todavía.
+Resultado: compilación correcta y **30/30 pruebas V1** en 24,23 s.  
+No se han añadido aún las pruebas específicas de V2.
 
 ---
 
-## 5. Estado actual de la compilación
+## 3. Etapas pendientes
+
+### Etapa 2 — Concurrencia y laboratorio
+- Pasar los seis experimentos a un trabajador `QThread` cancelable con progreso real.
+- Añadir estados de hilo reales al resultado del laboratorio y a la tabla de la UI.
+- Corregir UTF-8 de `ExperimentRunner.cpp` y consolidar estilos duplicados.
+
+### Etapa 3 — Interfaz y configuración
+- Panel técnico con pestañas y tablas actualizables sin reconstruir.
+- `QGraphicsView` ajustable, sprites/efectos y avisos de área.
+- Aplicar `QSettings` (resolución, pantalla completa, velocidad y efectos).
+- Verificar foco de teclado y botones de combate manual.
+
+### Etapa 4 — Pruebas y distribución
+- Ampliar `tests/test_battlesync.cpp` con casos V2 (reloj, daño efectivo, finalización, estación, pociones, cola, CSV aislado, laboratorio).
+- Repetir CTest en Debug y Release.
+- Regenerar `dist/BattleSync/` y verificar ejecución real.
+- Actualizar `README.md`, `docs/*.md` y crear `docs/MEJORAS_V2.md`.
+- Commits locales descriptivos. **Sin push ni merge.**
+
+---
+
+## 4. Estado de compilación y artefactos
 
 ### Debug
-- **Compilación correcta.** Último comando exitoso:
-  ```powershell
-  $env:PATH = 'C:\Qt\Tools\mingw1310_64\bin;C:\Qt\6.12.0\mingw_64\bin;' + $env:PATH
-  cmake --build build/Debug -j 4
-  ```
-- Resultado: `[100%] Built target BattleSync`.
-- Ejecutable: `C:\Users\USER\BattleSync\build\Debug\bin\BattleSync.exe`.
-- Tests: `C:\Users\USER\BattleSync\build\Debug\battlesync_tests.exe`.
-- Biblioteca: `build\Debug\libbattlesync_core.a`.
-
-### Tests
-- Último comando:
-  ```powershell
-  $env:PATH = 'C:\Qt\Tools\mingw1310_64\bin;C:\Qt\6.12.0\mingw_64\bin;' + $env:PATH
-  ctest --test-dir build/Debug --output-on-failure
-  ```
-- Resultado: `1/1 Test #1: BattleSyncTests ***Failed`, `19/30 pruebas`, `11 fallos`.
+- Generador: MinGW Makefiles.
+- Ejecutable: `build/Debug/bin/BattleSync.exe`.
+- Tests: `build/Debug/battlesync_tests.exe`.
+- Biblioteca: `build/Debug/libbattlesync_core.a`.
 
 ### Release
-- Directorio `build-release/` configurado con Ninja, pero **sin compilar**.
-- Pendiente: compilar Release, ejecutar `windeployqt` y verificar `dist/BattleSync`.
+- Generador: Ninja.
+- Pendiente de recompilación con los cambios V2.
 
-### Estado del repositorio
-- `git status --short` muestra todos los archivos principales como `??` (untracked).
-- Rama actual: `feature/battlesync-complete`.
-- `git log` indica: `your current branch ... does not have any commits yet`.
-- No se ha hecho push ni commit.
+### Distribución
+- `dist/BattleSync/` contiene actualmente V1. Debe regenerarse al final de V2.
 
 ---
 
-## 6. Punto exacto desde el cual continuar
+## 5. Convenciones de trabajo
 
-La pausa se produce **inmediatamente después de insertar instrumentación temporal de depuración**, sin recompilar ni ejecutarla.
-
-Orden exacto de acciones al reanudar:
-
-1. **Recompilar Debug** para incluir los `fprintf` recién añadidos:
-   ```powershell
-   $env:PATH = 'C:\Qt\Tools\mingw1310_64\bin;C:\Qt\6.12.0\mingw_64\bin;' + $env:PATH
-   cmake --build build/Debug -j 4
-   ```
-2. **Ejecutar ctest** y capturar la salida `DEBUG exp1/exp2`:
-   ```powershell
-   ctest --test-dir build/Debug --output-on-failure
-   ```
-3. **Diagnosticar por qué los hilos de los experimentos 1 y 2 no ejecutan** su trabajo (obtenido `100 HP` / `admitidos 0/4`, `log=0`). Comparar con el patrón que sí funciona en los experimentos 3/4/6 (`std::vector<std::jthread>` + `barrier`), y decide si el problema está en `std::barrier`, en los `jthread` directos o en el `static std::mutex` de `mutexExperiment`.
-4. **Retirar la instrumentación temporal** (`fprintf` en `ExperimentRunner.cpp` y bloque de diagnóstico en `tests/test_battlesync.cpp`) una vez localizada la causa.
-5. Corregir los fallos restantes en este orden recomendado:
-   - `Character::heal`: devolver `false` si `amount > maxHp_ - hp_`.
-   - Prueba 14: capacidad de cola ≥ 100 (o revisar política de descarte).
-   - Prueba 21: ajustar configuración/daemon de derrota para que `Outcome::Defeat` y `heroesAlive == 0` sean alcanzables de forma determinista.
-   - Prueba 22: aislar los CSV de `QStandardPaths` entre ejecuciones.
-6. **Repetir Debug + CTest hasta 30/30.**
-7. **Compilar Release**, ejecutar `windeployqt` y verificar `dist/BattleSync`.
-8. **Crear documentación**: `README.md`, `docs/ARQUITECTURA.md`, `docs/SINCRONIZACION.md`, `docs/MANUAL_USUARIO.md`, `docs/GUIA_EXPOSICION.md`, `docs/PRUEBAS.md`, `docs/INFORME_BASE.md`, `docs/RECURSOS_Y_LICENCIAS.md`, `.gitignore`, `scripts/build.ps1`.
-9. **Verificar visualmente** la aplicación.
-10. **Realizar commits locales descriptivos** en `feature/battlesync-complete`. **No hacer push ni merge.**
-
----
-
-## 7. Resumen para reanudación rápida
-
-> El compilador ya está en verde en Debug; el bloqueo actual está en las pruebas. El último cambio fue añadir `fprintf` de depuración en `mutexExperiment` y `semaphoreExperiment` y un bloque de diagnóstico en la prueba 15. No se han recompilado esos cambios. Al reanudar, recompila, ejecuta CTest, lee los `DEBUG exp1/exp2`, corrige la causa, limpia la instrumentación y continúa con los otros 4 fallos antes de pasar a Release/documentación/commits.
-
----
-
-## 8. Actualización tras la reanudación (29/11/2026)
-
-### Diagnóstico y correcciones aplicadas
-
-1. **Experimentos 1 y 2:** la instrumentación confirmó que los hilos sí entraban y pasaban la barrera. El error real era que se leían `hp`, `admitted` y `log` **antes de unir los hilos**. Se añadió `a.join(); b.join();` en `mutexExperiment` y `threads.clear();` en `semaphoreExperiment`. Se eliminaron los `fprintf` temporales.
-2. **Prueba 15:** se retiró el bloque temporal de diagnóstico.
-3. **Prueba 14:** la cola del test pasó de capacidad 64 a 128, suficiente para los 100 mensajes; se conserva la política de descarte del mensaje más antiguo en `MessageQueue`.
-4. **Prueba 07:** `Character::heal()` ahora devuelve `false` cuando la cantidad pedida supera la vida faltante, aplicando la curación parcial. Se ajustaron `GameSession::healAlly` y `Healer::think` para contabilizar solo la curación efectiva; se añadió `BattleContext::heroHp()` / `GameSession::heroHp()`.
-5. **Prueba 21:** se añadió `GameConfiguration::passiveHeroes` (por defecto `false`), un modo de demostración en el que los héroes no atacan ni se curan. El test lo activa para obtener una derrota real y determinista por ataques del jefe.
-6. **Prueba 22:** `CsvRepository::loadMatches()` consolida ids repetidos y toma el último bloque de cinco personajes, haciendo la prueba independiente de ejecuciones previas.
-
-### Estado final verificado
-
-- **Debug:** compila correctamente; `ctest --test-dir build/Debug --output-on-failure` → **30/30**.
-- **Release:** reconfigurado con MinGW g++ 13.1.0 y Ninja; compila correctamente; `ctest --test-dir build-release --output-on-failure` → **30/30**.
-- **Distribución:** `dist/BattleSync/` generado con `windeployqt --release --no-translations`; contiene `BattleSync.exe`, DLLs de Qt/MinGW y plugins (`platforms`, `imageformats`, `iconengines`, `styles`, etc.).
-- **Verificación visual:** ejecutado el binario de `dist/BattleSync`. UI Automation confirmó el menú (`JUGAR`, `LABORATORIO DE CONCURRENCIA`, `HISTORIAL`, `CONFIGURACIÓN`, `CRÉDITOS`, `SALIR`) y, tras iniciar una batalla, el panel con los seis hilos, sus operaciones, recursos compartidos, cronómetro y tarjetas de héroes.
-- **Documentación creada:** `README.md`, `docs/ARQUITECTURA.md`, `docs/SINCRONIZACION.md`, `docs/MANUAL_USUARIO.md`, `docs/GUIA_EXPOSICION.md`, `docs/PRUEBAS.md`, `docs/INFORME_BASE.md`, `docs/RECURSOS_Y_LICENCIAS.md`, `.gitignore` y `scripts/build.ps1`.
-- **Sin audio:** limitación documentada en README, manual, informe y créditos.
-
-### Único pendiente
-
-Crear los **commits locales descriptivos** en `feature/battlesync-complete`. No hacer push ni merge.
+- Usar Qt `C:\Qt\6.12.0\mingw_64`.
+- Usar MinGW `C:\Qt\Tools\mingw1310_64\bin\g++.exe`.
+- No usar el compilador de Strawberry Perl.
+- No inventar datos, resultados ni funcionalidad.
+- No eliminar el historial ni datos personales del usuario.
+- No hacer push ni merge sin autorización.

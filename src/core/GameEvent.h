@@ -14,6 +14,20 @@ struct GameEvent {
     int elapsedMs = 0;
     QString text;
     QString mechanism;
+
+    bool isCritical() const {
+        switch (type) {
+        case EventType::BossDown:
+        case EventType::Victory:
+        case EventType::HeroDown:
+        case EventType::Reward:
+        case EventType::Conflict:
+        case EventType::Phase:
+            return true;
+        default:
+            return false;
+        }
+    }
 };
 
 } // namespace bs

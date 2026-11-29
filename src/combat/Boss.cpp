@@ -17,22 +17,44 @@ int Boss::hp() const {
 }
 
 int Boss::applyDamage(int amount) {
+    return applyDamageDetailed(amount).currentHp;
+}
+
+BossDamageResult Boss::applyDamageDetailed(int amount) {
+    BossDamageResult result;
+    result.requested = std::max(0, amount);
+
     if (synchronized_) {
-        sync_.noteLockAcquired();
         std::lock_guard lock(hpMutex_);
+        sync_.noteLockAcquired();
         sync_.noteCriticalSection();
-        hp_ = std::max(0, hp_ - amount);
+        result.previousHp = hp_;
+        result.effective = std::min(result.previousHp, result.requested);
+        hp_ = result.previousHp - result.effective;
+        result.currentHp = hp_;
+        result.defeated = (hp_ == 0 && result.previousHp > 0);
         sync_.noteLockReleased();
-        return hp_;
+        return result;
     }
 
+    // Demo controlada: lectura y escritura atómicas separadas. El exceso de
+    // daño en el golpe final NO se considera una actualización perdida.
     const int active = inFlight_.fetch_add(1, std::memory_order_relaxed) + 1;
-    const int observed = unsafeHp_.load(std::memory_order_relaxed);
+    const int observed = std::max(0, unsafeHp_.load(std::memory_order_relaxed));
     std::this_thread::sleep_for(std::chrono::microseconds(500));
-    unsafeHp_.store(std::max(0, observed - amount), std::memory_order_relaxed);
+    const int after = std::max(0, observed - result.requested);
+    unsafeHp_.store(after, std::memory_order_relaxed);
     inFlight_.fetch_sub(1, std::memory_order_relaxed);
-    if (active > 1) sync_.noteConflict();
-    return unsafeHp_.load(std::memory_order_relaxed);
+
+    result.previousHp = observed;
+    result.currentHp = after;
+    result.effective = observed - after;
+    result.defeated = (after == 0 && observed > 0);
+    // Conflicto observable solo si hubo solapamiento y la lectura no era
+    // ya un golpe final. Evita falsos conflictos por daño excedente.
+    result.conflict = active > 1 && observed > result.requested;
+    if (result.conflict) sync_.noteConflict();
+    return result;
 }
 
 BossPhase Boss::targetPhase() const {

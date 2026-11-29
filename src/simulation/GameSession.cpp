@@ -23,6 +23,8 @@ GameSession::GameSession(GameConfiguration configuration)
       station_(cfg_.stationCapacity, cfg_.synchronization, sync_),
       chest_(cfg_.synchronization, sync_),
       heroes_(createHeroes(1)),
+      lastWallTime_(std::chrono::steady_clock::now()),
+      lastSpeed_(cfg_.speed),
       rng_(static_cast<unsigned>(cfg_.seed)) {
     speed_.store(cfg_.speed, std::memory_order_relaxed);
     for (auto& flag : rewardClaimed_) flag.clear(std::memory_order_relaxed);
@@ -39,17 +41,28 @@ GameSession::~GameSession() {
 void GameSession::start() {
     if (running_.exchange(true)) return;
     outcome_.store(Outcome::Ongoing, std::memory_order_relaxed);
+    lifecycle_.store(BattlePhase::Running, std::memory_order_relaxed);
     stopRequested_.store(false, std::memory_order_relaxed);
+    finalized_.store(false, std::memory_order_relaxed);
+    rewardsGranted_.store(false, std::memory_order_relaxed);
+    heroesDown_.store(0, std::memory_order_relaxed);
+    stopSource_ = std::stop_source{};
+    stats_.reset();
     {
         std::lock_guard lock(clockMutex_);
-        startTime_ = std::chrono::steady_clock::now();
-        pausedTotal_ = std::chrono::milliseconds{0};
-        pauseStarted_ = startTime_;
+        accumulatedMs_ = 0;
+        lastWallTime_ = std::chrono::steady_clock::now();
+        lastSpeed_ = speed_.load(std::memory_order_relaxed);
     }
     {
         std::lock_guard lock(commandMutex_);
         commands_.clear();
     }
+    events_.reopen();
+    elapsedCacheMs_.store(0, std::memory_order_relaxed);
+    for (auto& flag : rewardClaimed_) flag.clear(std::memory_order_relaxed);
+    for (int i = 0; i < 6; ++i) threadMonitor_.resetThread(i);
+
     publish(EventType::System, -1, -1, 0,
             QStringLiteral("Batalla iniciada · semilla %1 · sincronización %2")
                 .arg(cfg_.seed).arg(cfg_.synchronization ? QStringLiteral("ACTIVADA")
@@ -68,25 +81,25 @@ void GameSession::pause(bool value) {
     {
         std::lock_guard lock(pauseMutex_);
         if (paused_.load(std::memory_order_relaxed) == value) return;
-        const auto now = std::chrono::steady_clock::now();
-        std::lock_guard clockLock(clockMutex_);
-        if (value) {
-            pauseStarted_ = now;
-        } else {
-            pausedTotal_ += std::chrono::duration_cast<std::chrono::milliseconds>(now - pauseStarted_);
+        // Cerramos el intervalo con la velocidad que estaba vigente.
+        {
+            std::lock_guard clockLock(clockMutex_);
+            advanceClockLocked();
+            lastWallTime_ = std::chrono::steady_clock::now();
         }
         paused_.store(value, std::memory_order_relaxed);
+        if (!isStopping()) {
+            lifecycle_.store(value ? BattlePhase::Paused : BattlePhase::Running,
+                             std::memory_order_relaxed);
+        }
     }
     pauseChanged_.notify_all();
 }
 
 void GameSession::togglePause() { pause(!isPaused()); }
 
-void GameSession::stop() {
-    if (stopRequested_.exchange(true)) {
-        pauseChanged_.notify_all();
-        return;
-    }
+void GameSession::shutdownThreads(Outcome finalOutcome) {
+    stopRequested_.store(true, std::memory_order_relaxed);
     stopSource_.request_stop();
     for (auto& thread : threads_) thread.request_stop();
     pauseChanged_.notify_all();
@@ -94,32 +107,82 @@ void GameSession::stop() {
     for (auto& thread : threads_) {
         if (thread.joinable()) thread.join();
     }
+    threads_.clear();
+    {
+        std::lock_guard lock(clockMutex_);
+        advanceClockLocked();
+    }
+    elapsedCacheMs_.store(accumulatedMs_, std::memory_order_relaxed);
     running_.store(false, std::memory_order_relaxed);
     events_.close();
+
+    switch (finalOutcome) {
+    case Outcome::Victory: lifecycle_.store(BattlePhase::Victory, std::memory_order_relaxed); break;
+    case Outcome::Defeat:  lifecycle_.store(BattlePhase::Defeat, std::memory_order_relaxed); break;
+    case Outcome::Cancelled: lifecycle_.store(BattlePhase::Cancelled, std::memory_order_relaxed); break;
+    case Outcome::Ongoing: break;
+    }
+}
+
+void GameSession::stop() {
+    if (finalized_.exchange(true)) return;
+    lifecycle_.store(BattlePhase::Finalizing, std::memory_order_relaxed);
+    const Outcome current = outcome();
+    const Outcome finalOutcome = current == Outcome::Ongoing ? Outcome::Cancelled : current;
+    if (current == Outcome::Ongoing) {
+        outcome_.store(Outcome::Cancelled, std::memory_order_relaxed);
+        publish(EventType::System, -1, -1, 0,
+                QStringLiteral("Partida cancelada por el usuario"),
+                QStringLiteral("stop_source + condition_variable"));
+    }
+    shutdownThreads(finalOutcome);
+}
+
+void GameSession::finalizeBattle() {
+    if (finalized_.exchange(true)) return;
+    lifecycle_.store(BattlePhase::Finalizing, std::memory_order_relaxed);
+    const Outcome finalOutcome = outcome();
+    shutdownThreads(finalOutcome);
+    if (finalOutcome == Outcome::Victory && !rewardsGranted_.exchange(true)) grantRewards();
+    // Los eventos de recompensa se publican después de unir los hilos; se
+    // drenan en la siguiente llamada del controlador antes de guardar.
 }
 
 bool GameSession::waitUntilFinished(int timeoutMs) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
     while (std::chrono::steady_clock::now() < deadline) {
-        if (outcome() != Outcome::Ongoing || !running_.load(std::memory_order_relaxed)) return true;
+        if (outcome() != Outcome::Ongoing || !running_.load(std::memory_order_relaxed)) {
+            finalizeBattle();
+            return true;
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
+    if (outcome() != Outcome::Ongoing) finalizeBattle();
     return outcome() != Outcome::Ongoing;
 }
 
 void GameSession::setSpeed(double speed) {
-    speed_.store(std::clamp(speed, 0.25, 4.0), std::memory_order_relaxed);
+    const double value = std::clamp(speed, 0.25, 4.0);
+    std::lock_guard lock(clockMutex_);
+    advanceClockLocked();
+    lastWallTime_ = std::chrono::steady_clock::now();
+    lastSpeed_ = value;
+    speed_.store(value, std::memory_order_relaxed);
+}
+
+void GameSession::advanceClockLocked() {
+    if (!running_.load(std::memory_order_relaxed) || paused_.load(std::memory_order_relaxed)) return;
+    const auto now = std::chrono::steady_clock::now();
+    const auto delta = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastWallTime_).count();
+    if (delta > 0) accumulatedMs_ += static_cast<long long>(
+        std::llround(static_cast<double>(delta) * lastSpeed_));
+    lastWallTime_ = now;
 }
 
 int GameSession::currentElapsedMs() const {
     std::lock_guard lock(clockMutex_);
-    if (!running_.load(std::memory_order_relaxed)) return elapsedCacheMs_.load(std::memory_order_relaxed);
-    const auto now = std::chrono::steady_clock::now();
-    auto active = now - startTime_ - pausedTotal_;
-    if (paused_.load(std::memory_order_relaxed)) active -= (now - pauseStarted_);
-    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(active).count();
-    const double speed = speed_.load(std::memory_order_relaxed);
-    return static_cast<int>(static_cast<double>(std::max<long long>(0, ms)) * speed);
+    const_cast<GameSession*>(this)->advanceClockLocked();
+    return static_cast<int>(std::max<long long>(0, accumulatedMs_));
 }
 
 int GameSession::elapsedMs() const { return currentElapsedMs(); }
@@ -196,7 +259,7 @@ void GameSession::heroLoop(std::shared_ptr<Character> hero, std::stop_token stop
             const PlayerCommand command = nextCommand(id);
             if (command.action == PlayerAction::None) {
                 threadMonitor_.setOperation(id, QStringLiteral("Esperando entrada del jugador"));
-                threadMonitor_.beginWait(id);
+                threadMonitor_.beginWait(id, QStringLiteral("Esperando entrada del jugador"));
                 waitTick(std::chrono::milliseconds(120));
                 threadMonitor_.endWait(id);
             } else {
@@ -228,10 +291,20 @@ void GameSession::bossLoop(std::stop_token stop) {
         const int damage = DamageCalculator::bossAttack(boss_, kind, random01(), cfg_.difficulty);
 
         if (kind == 2) {
+            // Aviso previo: el jugador tiene una ventana para reposicionarse.
+            publish(EventType::Telegraph, 5, -1, 220,
+                    QStringLiteral("⚠ %1: ¡sal del área!").arg(boss_.attackName()),
+                    QStringLiteral("Aviso de área · 220 ms"));
+            waitTick(std::chrono::milliseconds(220));
+            if (isStopping() || outcome() != Outcome::Ongoing) break;
             publish(EventType::Special, 5, -1, damage,
-                    QStringLiteral("Guardian: %1 (AoE a todos)").arg(boss_.attackName()),
-                    QStringLiteral("Ataque de área · hilo del jefe"));
-            for (const auto& hero : heroes_) applyBossDamage(hero->id(), damage);
+                    QStringLiteral("Guardian: %1 (AoE)").arg(boss_.attackName()),
+                    QStringLiteral("Ataque de área · posición del héroe"));
+            for (const auto& hero : heroes_) {
+                const double distance = std::hypot(hero->x() - kBossX, hero->y() - kBossY);
+                const double factor = distance <= 260.0 ? 1.0 : 0.45;
+                applyBossDamage(hero->id(), damage, factor);
+            }
         } else {
             std::vector<int> alive;
             for (const auto& hero : heroes_) if (hero->isAlive()) alive.push_back(hero->id());
@@ -257,7 +330,7 @@ void GameSession::bossLoop(std::stop_token stop) {
     threadMonitor_.finish(5);
 }
 
-void GameSession::applyBossDamage(int heroId, int damage) {
+void GameSession::applyBossDamage(int heroId, int damage, double distanceFactor) {
     auto hero = heroById(heroId);
     if (!hero || !hero->isAlive()) return;
     if (DamageCalculator::rollDodge(*hero, random01())) {
@@ -266,8 +339,9 @@ void GameSession::applyBossDamage(int heroId, int damage) {
                 QStringLiteral("Operación atómica · probabilidad de esquiva"));
         return;
     }
-    const int mitigated = std::max(1, static_cast<int>(
-        std::lround(damage * (1.0 - DamageCalculator::mitigation(*hero)))));
+    const int mitigated = std::max(1, static_cast<int>(std::lround(
+        damage * std::clamp(distanceFactor, 0.1, 1.0)
+              * (1.0 - DamageCalculator::mitigation(*hero)))));
     if (!hero->takeDamage(mitigated)) return;
     if (hero->hp() == 0) {
         heroesDown_.fetch_add(1, std::memory_order_relaxed);
@@ -277,32 +351,46 @@ void GameSession::applyBossDamage(int heroId, int damage) {
     }
 }
 
-bool GameSession::attackBoss(int heroId, int damage, bool special) {
+int GameSession::attackBoss(int heroId, int damage, bool special) {
     Q_UNUSED(special);
-    if (outcome() != Outcome::Ongoing || damage <= 0) return false;
-    const int before = boss_.hp();
-    const int after = boss_.applyDamage(damage);
-    const int effective = std::max(0, before - after);
-    stats_.addDamage(effective);
-    publish(EventType::Damage, heroId, 5, damage,
+    if (outcome() != Outcome::Ongoing || damage <= 0) return 0;
+
+    // Una sola operación devuelve lectura, escritura, daño efectivo y estado.
+    const BossDamageResult result = boss_.applyDamageDetailed(damage);
+    if (result.effective > 0) stats_.addDamage(result.effective);
+
+    QString note;
+    if (result.conflict) note = QStringLiteral(" (conflicto lógico observado)");
+    else if (result.effective < result.requested && !result.defeated)
+        note = QStringLiteral(" (daño parcial)");
+
+    publish(EventType::Damage, heroId, 5, result.effective,
             QStringLiteral("Guardian: %1 / %2 HP%3")
-                .arg(after).arg(boss_.maxHp())
-                .arg(effective < damage ? QStringLiteral(" (actualización perdida)")
-                                        : QString()),
-            cfg_.synchronization ? QStringLiteral("Mútex · Boss::applyDamage")
+                .arg(result.currentHp).arg(boss_.maxHp()).arg(note),
+            cfg_.synchronization ? QStringLiteral("Mútex · Boss::applyDamageDetailed")
                                  : QStringLiteral("Lectura/escritura atómica separada"));
     checkOutcome();
-    return true;
+    return result.effective;
 }
 
-bool GameSession::requestPotion(int heroId) {
+int GameSession::requestPotion(int heroId) {
     auto hero = heroById(heroId);
-    if (!hero || !hero->isAlive()) return false;
-    if (!potions_.request(heroId)) return false;
-    hero->heal(40);
+    if (!hero || !hero->isAlive() || hero->hp() >= hero->maxHp()) return 0;
+    if (!potions_.request(heroId)) return 0;
+
+    const HealResult heal = hero->healDetailed(40);
+    if (heal.applied <= 0) {
+        potions_.release(heroId);  // no se desperdicia en un héroe lleno/eliminado
+        return 0;
+    }
     hero->consumePotion();
     stats_.addPotion();
-    return true;
+    stats_.addHealing(heal.applied);
+    hero->noteHealing(heal.applied);
+    publish(EventType::Heal, heroId, heroId, heal.applied,
+            QStringLiteral("%1 recibe +%2 HP de la poción").arg(hero->name()).arg(heal.applied),
+            QStringLiteral("Mútex · PotionPool::request"));
+    return heal.applied;
 }
 
 bool GameSession::requestStation(int heroId) {
@@ -314,23 +402,39 @@ void GameSession::releaseStation(int heroId) {
     threadMonitor_.setResource(heroId, QString());
 }
 
-bool GameSession::healAlly(int fromId, int targetId, int amount) {
+int GameSession::healAlly(int fromId, int targetId, int amount) {
     auto target = heroById(targetId);
-    if (!target || !target->isAlive()) return false;
-    const int before = target->hp();
-    target->heal(amount);
-    const int effective = target->hp() - before;
-    if (effective <= 0) return false;
-    stats_.addHealing(effective);
-    if (fromId != targetId) {
-        if (auto healer = heroById(fromId)) healer->noteHealing(effective);
-    }
-    return true;
+    if (!target || !target->isAlive()) return 0;
+    const HealResult result = target->healDetailed(amount);
+    if (result.applied <= 0) return 0;
+    stats_.addHealing(result.applied);
+    // La curación proporcionada se atribuye a quien la realiza, no a quien la recibe.
+    if (auto healer = heroById(fromId)) healer->noteHealing(result.applied);
+    publish(EventType::Heal, fromId, targetId, result.applied,
+            QStringLiteral("%1 cura a %2: +%3 HP")
+                .arg(fromId >= 0 ? heroById(fromId)->name() : QStringLiteral("Sistema"),
+                     target->name()).arg(result.applied),
+            QStringLiteral("Mútex · healDetailed (curación efectiva)"));
+    return result.applied;
 }
 
 int GameSession::heroHp(int heroId) const {
     auto hero = heroById(heroId);
     return hero ? hero->hp() : 0;
+}
+
+int GameSession::heroMaxHp(int heroId) const {
+    auto hero = heroById(heroId);
+    return hero ? hero->maxHp() : 0;
+}
+
+int GameSession::attackRange(int heroId) const {
+    auto hero = heroById(heroId);
+    return hero ? DamageCalculator::attackRange(hero->heroClass()) : 0;
+}
+
+bool GameSession::inAttackRange(int heroId) const {
+    return distanceToBoss(heroId) <= static_cast<double>(attackRange(heroId));
 }
 
 int GameSession::weakestAlly(int fromId) const {
@@ -342,6 +446,28 @@ int GameSession::weakestAlly(int fromId) const {
         if (ratio < bestRatio) { bestRatio = ratio; best = hero->id(); }
     }
     return best;
+}
+
+void GameSession::grantRewards() {
+    chest_.open();
+    publish(EventType::Reward, -1, -1, chest_.remaining(),
+            QStringLiteral("Cofre abierto: %1 objetos disponibles").arg(chest_.remaining()),
+            cfg_.synchronization ? QStringLiteral("Mútex · RewardChest::open")
+                                 : QStringLiteral("Índice atómico separado"));
+
+    // Barrera real: los cinco héroes compiten por el cofre solo después de
+    // que el resto de hilos del combate ya han terminado.
+    std::barrier<> rewardBarrier(5);
+    std::vector<std::jthread> claimers;
+    claimers.reserve(5);
+    for (int i = 0; i < 5; ++i) {
+        claimers.emplace_back([this, i, &rewardBarrier] {
+            rewardBarrier.arrive_and_wait();
+            grantReward(i);
+        });
+    }
+    claimers.clear();
+    elapsedCacheMs_.store(currentElapsedMs(), std::memory_order_relaxed);
 }
 
 void GameSession::grantReward(int heroId) {
@@ -365,27 +491,16 @@ void GameSession::checkOutcome() {
         if (!outcome_.compare_exchange_strong(expected, Outcome::Victory,
                                               std::memory_order_relaxed)) return;
         boss_.markDefeated();
-        chest_.open();
         threadMonitor_.setOperation(5, QStringLiteral("Derrotado"));
         publish(EventType::BossDown, 5, -1, 0,
                 QStringLiteral("The Abyss Guardian ha caído"),
                 QStringLiteral("CAS · victoria única"));
         publish(EventType::Victory, -1, -1, 0,
-                QStringLiteral("¡VICTORIA! El cofre de recompensas se abre"),
-                QStringLiteral("Mútex · RewardChest"));
-
-        // Cinco hilos compiten por el cofre tras una barrera: en modo
-        // sincronizado cada objeto se entrega una sola vez.
-        std::barrier<> rewardBarrier(5);
-        std::vector<std::jthread> claimers;
-        claimers.reserve(5);
-        for (int i = 0; i < 5; ++i) {
-            claimers.emplace_back([this, i, &rewardBarrier] {
-                rewardBarrier.arrive_and_wait();
-                grantReward(i);
-            });
-        }
-        claimers.clear(); // une todos los hilos antes de continuar
+                QStringLiteral("¡VICTORIA! Repartiendo recompensas…"),
+                QStringLiteral("CAS · desenlace único"));
+        // El cofre se abre y se reparte SOLO en finalizeBattle(), después de
+        // unir los hilos de juego. Así ningún hilo sigue compitiendo cuando se
+        // publica la instantánea definitiva.
         elapsedCacheMs_.store(currentElapsedMs(), std::memory_order_relaxed);
         return;
     }
@@ -414,11 +529,25 @@ PlayerCommand GameSession::nextCommand(int id) {
     return command;
 }
 
-void GameSession::submitCommand(PlayerCommand command) {
-    if (command.action == PlayerAction::None) return;
+bool GameSession::submitCommand(PlayerCommand command) {
+    if (command.action == PlayerAction::None) return false;
+    // Las órdenes en pausa se descartan: no se acumulan acciones para
+    // ejecutar en cuanto se reanude la simulación.
+    if (isPaused() || isStopping() || outcome() != Outcome::Ongoing) return false;
+
+    const bool movement = command.action == PlayerAction::MoveUp
+                          || command.action == PlayerAction::MoveDown
+                          || command.action == PlayerAction::MoveLeft
+                          || command.action == PlayerAction::MoveRight;
+    const std::size_t limit = movement ? 4 : 8;
     std::lock_guard lock(commandMutex_);
-    if (commands_.size() >= 16) commands_.pop_front();
+    if (commands_.size() >= limit) {
+        // Nunca se descarta una acción importante para dejar sitio a un movimiento.
+        if (movement) return false;
+        commands_.pop_front();
+    }
     commands_.push_back(command);
+    return true;
 }
 
 void GameSession::setHeroState(int id, HeroState state) {
@@ -448,33 +577,59 @@ double GameSession::bossHpRatio() const {
 
 bool GameSession::manualAttack(int heroId, bool special) {
     auto hero = heroById(heroId);
-    if (!hero || !hero->isAlive()) return false;
-    if (distanceToBoss(heroId) > 700.0) return false;
-    if (special && hero->heroClass() == HeroClass::Healer) {
-        for (int i = 0; i < 5; ++i) healAlly(heroId, i, 28);
-        publish(EventType::Heal, heroId, -1, 28,
-                QStringLiteral("Sanador: curación grupal (+28 HP)"),
-                QStringLiteral("Atómico · habilidad especial"));
-        return true;
+    if (!hero || !hero->isAlive() || outcome() != Outcome::Ongoing) return false;
+    if (!inAttackRange(heroId)) {
+        publish(EventType::Hint, heroId, -1, attackRange(heroId),
+                QStringLiteral("%1 está fuera de alcance (%2 u.) · usa WASD")
+                    .arg(hero->name()).arg(attackRange(heroId)),
+                QStringLiteral("Control manual · alcance por clase"));
+        return false;
     }
-    return hero->performAttack(*this, special);
+    if (special && hero->heroClass() == HeroClass::Healer) {
+        if (!hero->canUseSpecial(*this)) {
+            publish(EventType::Hint, heroId, -1, 0,
+                    QStringLiteral("Curación grupal en enfriamiento"),
+                    QStringLiteral("Atómico · cooldown"));
+            return false;
+        }
+        int totalApplied = 0;
+        for (int i = 0; i < 5; ++i) totalApplied += healAlly(heroId, i, 28);
+        hero->triggerSpecialCooldown(*this);
+        publish(EventType::Heal, heroId, -1, totalApplied,
+                QStringLiteral("Sanador: curación grupal (+%1 HP efectivos)").arg(totalApplied),
+                QStringLiteral("Atómico · habilidad especial"));
+        return totalApplied > 0;
+    }
+    if (special && !hero->canUseSpecial(*this)) {
+        publish(EventType::Hint, heroId, -1, 0,
+                QStringLiteral("%1: habilidad en enfriamiento").arg(hero->name()),
+                QStringLiteral("Atómico · cooldown"));
+        return false;
+    }
+    // forceSpecial=true: la Q siempre dispara la habilidad si está lista,
+    // sin depender del RNG que usa la IA automática.
+    return hero->performAttack(*this, special, special);
 }
 
-bool GameSession::manualPotion(int heroId) { return requestPotion(heroId); }
+bool GameSession::manualPotion(int heroId) { return requestPotion(heroId) > 0; }
 
 bool GameSession::manualStation(int heroId) {
     threadMonitor_.setResource(heroId, QStringLiteral("Estación de curación (semáforo)"));
-    threadMonitor_.beginWait(heroId);
+    threadMonitor_.beginWait(heroId, QStringLiteral("Esperando permiso de estación"));
     const bool admitted = station_.acquire(stopSource_.get_token(), heroId);
     threadMonitor_.endWait(heroId);
-    if (!admitted) return false;
+    if (!admitted) {
+        threadMonitor_.setResource(heroId, QString());
+        return false;
+    }
     setHeroState(heroId, HeroState::UsingResource);
+    int totalApplied = 0;
     for (int i = 0; i < 5 && !isStopping(); ++i) {
         waitTick(std::chrono::milliseconds(200));
-        healAlly(heroId, heroId, 14);
+        totalApplied += healAlly(heroId, heroId, 14);
     }
     releaseStation(heroId);
-    return true;
+    return totalApplied > 0;
 }
 
 void GameSession::manualDefend(int heroId, bool value) {
@@ -519,6 +674,7 @@ GameSnapshot GameSession::snapshot() const {
     GameSnapshot s;
     const int elapsed = currentElapsedMs();
     s.outcome = outcome();
+    s.lifecycle = lifecycle_.load(std::memory_order_relaxed);
     s.mode = cfg_.mode;
     s.synchronization = cfg_.synchronization;
     s.paused = isPaused();

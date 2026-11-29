@@ -63,25 +63,31 @@ HeroSnapshot Character::snapshot(int elapsedMs, bool manual) const {
 
 bool Character::takeDamage(int amount) {
     std::lock_guard lock(stateMutex_);
-    if (hp_ <= 0) return false;
-    hp_ = std::max(0, hp_ - amount);
-    damageTaken_.fetch_add(amount, std::memory_order_relaxed);
+    if (hp_ <= 0 || amount <= 0) return false;
+    const int applied = std::min(hp_, amount);
+    hp_ -= applied;
+    damageTaken_.fetch_add(applied, std::memory_order_relaxed);
     state_ = hp_ == 0 ? HeroState::Eliminated : HeroState::ReceivingDamage;
     return true;
 }
 
-bool Character::heal(int amount) {
+bool Character::heal(int amount) { return healDetailed(amount).accepted; }
+
+HealResult Character::healDetailed(int amount) {
+    HealResult result;
+    result.requested = std::max(0, amount);
     std::lock_guard lock(stateMutex_);
-    if (hp_ <= 0 || amount <= 0) return false;
+    if (hp_ <= 0 || result.requested <= 0 || hp_ >= maxHp_) {
+        result.rejected = true;
+        return result;
+    }
     const int missing = maxHp_ - hp_;
-    if (missing <= 0) return false;
-    const int applied = std::min(amount, missing);
-    hp_ += applied;
-    healingDone_.fetch_add(applied, std::memory_order_relaxed);
+    result.applied = std::min(result.requested, missing);
+    hp_ += result.applied;
+    healingDone_.fetch_add(result.applied, std::memory_order_relaxed);
     state_ = HeroState::Healing;
-    // Devuelve false si la petición excedía la vida que faltaba: se aplica
-    // la curación parcial, pero la operación solicitada no fue completamente posible.
-    return applied == amount;
+    result.accepted = result.applied == result.requested;
+    return result;
 }
 
 void Character::setState(HeroState newState) {
@@ -137,11 +143,16 @@ bool Character::recoverWithPotion(BattleContext& ctx) {
 
     setState(HeroState::WaitingResource);
     ctx.setResource(id_, QStringLiteral("Poción (mútex)"));
-    if (!ctx.requestPotion(id_)) return false;
+    const int applied = ctx.requestPotion(id_);
+    ctx.setResource(id_, QString());
+    if (applied <= 0) {
+        ctx.setOperation(id_, QStringLiteral("Poción no disponible"));
+        return false;
+    }
 
     setState(HeroState::UsingResource);
-    publish(ctx, EventType::Potion, 40,
-            QStringLiteral("%1 consume una poción (+40 HP)").arg(name_),
+    publish(ctx, EventType::Potion, applied,
+            QStringLiteral("%1 consume una poción (+%2 HP)").arg(name_).arg(applied),
             QStringLiteral("Mútex · PotionPool::request"));
     ctx.waitTick(std::chrono::milliseconds(180));
     return true;
@@ -164,39 +175,49 @@ bool Character::useHealingStation(BattleContext& ctx) {
             QStringLiteral("Semáforo · HealingStation::acquire"));
     for (int i = 0; i < 5 && !ctx.isStopping(); ++i) {
         ctx.waitTick(std::chrono::milliseconds(220));
-        ctx.healAlly(id_, id_, 12);
+        const int applied = ctx.healAlly(id_, id_, 12);
+        if (applied > 0) {
+            publish(ctx, EventType::Heal, applied,
+                    QStringLiteral("%1 recupera %2 HP en la estación").arg(name_).arg(applied),
+                    QStringLiteral("Semáforo + monitor · curación efectiva"));
+        }
     }
     ctx.releaseStation(id_);
     ctx.setResource(id_, QString());
     return true;
 }
 
-bool Character::attackBoss(BattleContext& ctx, bool allowSpecial) {
+bool Character::attackBoss(BattleContext& ctx, bool allowSpecial, bool forceSpecial) {
     if (!isAlive()) return false;
     if (ctx.outcome() != Outcome::Ongoing) return false;
     if (ctx.elapsedMs() < nextAttackAtMs_.load(std::memory_order_relaxed)) return false;
+    if (!ctx.inAttackRange(id_)) return false;
 
-    const bool special = allowSpecial && specialReady(ctx) && ctx.random01() < 0.38;
+    // La IA elige la habilidad con probabilidad; la orden manual Q la fuerza
+    // siempre que el cooldown esté disponible.
+    const bool special = allowSpecial && specialReady(ctx)
+                         && (forceSpecial || ctx.random01() < 0.38);
     const auto result = DamageCalculator::heroAttack(
         *this, special, ctx.random01(), ctx.random01(), ctx.difficultyLevel());
 
     setState(HeroState::Attacking);
-    const bool landed = ctx.attackBoss(id_, result.damage, special);
+    const int effective = ctx.attackBoss(id_, result.damage, special);
     noteAttack(special);
-    if (landed) noteDamageDealt(result.damage);
+    if (effective > 0) noteDamageDealt(effective);
     if (special) armSpecial(ctx);
     nextAttackAtMs_.store(ctx.elapsedMs() + attackIntervalMs_, std::memory_order_relaxed);
     ctx.completeOperation(id_);
 
+    if (effective <= 0) return false;
     const EventType type = result.critical ? EventType::Critical
                                            : (special ? EventType::Special : EventType::Attack);
-    publish(ctx, type, result.damage,
+    publish(ctx, type, effective,
             QStringLiteral("%1 → Guardian: %2%3")
-                .arg(name_).arg(result.damage)
+                .arg(name_).arg(effective)
                 .arg(result.critical ? QStringLiteral(" ¡CRÍTICO!") : QString()),
             special ? QStringLiteral("Atómico · contador de habilidades")
                     : QStringLiteral("Mútex · SharedBossHealth"));
-    return landed;
+    return true;
 }
 
 void Character::wander(BattleContext& ctx, double dx, double dy) {

@@ -59,19 +59,23 @@ struct ExperimentRecord {
 class CsvRepository {
 public:
     CsvRepository();
+    // Constructor aislado para pruebas: cada suite escribe en su propio
+    // directorio temporal y nunca toca el historial real del usuario.
+    explicit CsvRepository(const QString& directory);
 
     QString dataDirectory() const { return directory_; }
+    QString lastError() const { return lastError_; }
     QString matchesPath() const;
     QString charactersPath() const;
     QString statisticsPath() const;
     QString eventsPath() const;
     QString experimentsPath() const;
 
-    void saveMatch(const QString& matchId, const GameSnapshot& snapshot,
+    bool saveMatch(const QString& matchId, const GameSnapshot& snapshot,
                    const QVector<GameEvent>& events);
     QVector<MatchRecord> loadMatches() const;
     QVector<ExperimentRecord> loadExperiments() const;
-    void saveExperiment(const ExperimentRecord& record);
+    bool saveExperiment(const ExperimentRecord& record);
     bool exportStatistics(const QString& filePath) const;
     static QString escapeField(QString field);
 
@@ -79,9 +83,11 @@ private:
     static QStringList parseLine(const QString& line);
     static QVector<QStringList> readRows(const QString& path);
     void ensureHeaders() const;
+    static bool appendLines(const QString& path, const QStringList& lines, QString* error);
 
     mutable std::mutex mutex_;
     QString directory_;
+    mutable QString lastError_;
 };
 
 } // namespace bs

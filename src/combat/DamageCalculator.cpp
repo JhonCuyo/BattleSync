@@ -82,6 +82,17 @@ DamageResult DamageCalculator::heroAttack(const Character& hero, bool special, d
     return result;
 }
 
+int DamageCalculator::attackRange(HeroClass c) {
+    switch (c) {
+    case HeroClass::Warrior: return 90;
+    case HeroClass::Assassin: return 80;
+    case HeroClass::Healer: return 280;
+    case HeroClass::Mage: return 300;
+    case HeroClass::Archer: return 350;
+    }
+    return 90;
+}
+
 int DamageCalculator::bossAttack(const Boss& boss, int attackKind, double rngDamage, int difficulty) {
     const BossPhase phase = boss.phase();
     double phaseFactor = 1.0;

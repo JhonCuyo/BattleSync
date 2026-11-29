@@ -15,7 +15,10 @@ public:
 
     void publish(GameEvent event) {
         event.id = nextId_.fetch_add(1, std::memory_order_relaxed) + 1;
-        if (queue_.push(std::move(event))) sync_.noteMessagePublished();
+        const bool critical = event.isCritical();
+        const bool published = critical ? queue_.pushCritical(std::move(event))
+                                        : queue_.push(std::move(event));
+        if (published) sync_.noteMessagePublished();
     }
 
     std::vector<GameEvent> drain(std::size_t limit = 256) {
@@ -28,6 +31,7 @@ public:
     std::size_t pending() const { return queue_.size(); }
     unsigned long long dropped() const { return queue_.dropped(); }
     void close() { queue_.close(); }
+    void reopen() { queue_.reopen(); }
 
 private:
     MessageQueue<GameEvent> queue_{2048};

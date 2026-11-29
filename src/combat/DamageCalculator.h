@@ -26,6 +26,8 @@ public:
     static double specialMultiplier(HeroClass c);
     static double critChance(HeroClass c);
     static double dodgeChance(HeroClass c);
+    // Alcance lógico de ataque por clase (unidades de la arena).
+    static int attackRange(HeroClass c);
 };
 
 } // namespace bs

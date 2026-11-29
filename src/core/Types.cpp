@@ -38,6 +38,41 @@ QString bossPhaseName(BossPhase p) {
     return QStringLiteral("Desconocida");
 }
 
+QString battlePhaseName(BattlePhase phase) {
+    switch (phase) {
+    case BattlePhase::Preparing: return QStringLiteral("Preparando");
+    case BattlePhase::Running: return QStringLiteral("En ejecución");
+    case BattlePhase::Paused: return QStringLiteral("Pausado");
+    case BattlePhase::Finalizing: return QStringLiteral("Finalizando");
+    case BattlePhase::Victory: return QStringLiteral("Victoria");
+    case BattlePhase::Defeat: return QStringLiteral("Derrota");
+    case BattlePhase::Cancelled: return QStringLiteral("Cancelado");
+    }
+    return QStringLiteral("Desconocido");
+}
+
+QString outcomeName(Outcome outcome) {
+    switch (outcome) {
+    case Outcome::Ongoing: return QStringLiteral("En curso");
+    case Outcome::Victory: return QStringLiteral("Victoria");
+    case Outcome::Defeat: return QStringLiteral("Derrota");
+    case Outcome::Cancelled: return QStringLiteral("Cancelado");
+    }
+    return QStringLiteral("Desconocido");
+}
+
+QString experimentStatusName(ExperimentStatus status) {
+    switch (status) {
+    case ExperimentStatus::Running: return QStringLiteral("En ejecución");
+    case ExperimentStatus::Passed: return QStringLiteral("Correcto");
+    case ExperimentStatus::ExpectedMismatch: return QStringLiteral("Inconsistencia esperada");
+    case ExperimentStatus::NotReproduced: return QStringLiteral("Inconsistencia no reproducida");
+    case ExperimentStatus::UnexpectedError: return QStringLiteral("Error inesperado");
+    case ExperimentStatus::Cancelled: return QStringLiteral("Cancelado");
+    }
+    return QStringLiteral("Desconocido");
+}
+
 QString eventTypeName(EventType t) {
     switch (t) {
     case EventType::Attack: return QStringLiteral("Ataque");
@@ -57,6 +92,9 @@ QString eventTypeName(EventType t) {
     case EventType::Conflict: return QStringLiteral("Conflicto lógico");
     case EventType::Input: return QStringLiteral("Entrada");
     case EventType::Projectile: return QStringLiteral("Proyectil");
+    case EventType::Telegraph: return QStringLiteral("Aviso de área");
+    case EventType::Hint: return QStringLiteral("Aviso");
+    case EventType::Replenish: return QStringLiteral("Reposición");
     }
     return QStringLiteral("Evento");
 }

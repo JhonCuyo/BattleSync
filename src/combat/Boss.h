@@ -6,6 +6,17 @@
 
 namespace bs {
 
+// Resultado coherente de un ataque. Todas las cantidades se calculan dentro
+// de la misma sección crítica cuando la sincronización está activada.
+struct BossDamageResult {
+    int previousHp = 0;
+    int currentHp = 0;
+    int requested = 0;
+    int effective = 0;
+    bool defeated = false;
+    bool conflict = false;   // intercalado detectado en la demo sin protección
+};
+
 // The Abyss Guardian. Su vida es el recurso compartido principal: con
 // sincronización se protege con mútex; sin ella se usa lectura/escritura
 // atómica separada para reproducir pérdida de actualizaciones sin UB.
@@ -19,6 +30,7 @@ public:
     bool isDefeated() const { return phase() == BossPhase::Defeated; }
 
     int applyDamage(int amount);
+    BossDamageResult applyDamageDetailed(int amount);
     bool advancePhase();
     void markDefeated();
 

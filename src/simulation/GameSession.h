@@ -37,11 +37,14 @@ public:
     void pause(bool value);
     void togglePause();
     void stop();
+    // Cierra la partida tras un resultado: une hilos, reparte recompensas,
+    // drena eventos y publica la instantánea definitiva. Idempotente.
+    void finalizeBattle();
     bool waitUntilFinished(int timeoutMs);
 
     GameSnapshot snapshot() const;
     std::vector<GameEvent> drainEvents(std::size_t limit = 200);
-    void submitCommand(PlayerCommand command);
+    bool submitCommand(PlayerCommand command);
     void setSpeed(double speed);
 
     QString sessionId() const { return sessionId_; }
@@ -49,12 +52,15 @@ public:
     SynchronizationManager& synchronization() { return sync_; }
 
     // BattleContext -------------------------------------------------------
-    bool attackBoss(int heroId, int damage, bool special) override;
-    bool requestPotion(int heroId) override;
+    int attackBoss(int heroId, int damage, bool special) override;
+    int requestPotion(int heroId) override;
     bool requestStation(int heroId) override;
     void releaseStation(int heroId) override;
-    bool healAlly(int fromId, int targetId, int amount) override;
+    int healAlly(int fromId, int targetId, int amount) override;
     int heroHp(int heroId) const override;
+    int heroMaxHp(int heroId) const override;
+    int attackRange(int heroId) const override;
+    bool inAttackRange(int heroId) const override;
     int weakestAlly(int fromId) const override;
     void grantReward(int heroId) override;
 
@@ -90,10 +96,13 @@ private:
     void heroLoop(std::shared_ptr<Character> hero, std::stop_token stop);
     void bossLoop(std::stop_token stop);
     void handleCommand(Character& hero, PlayerCommand command);
-    void applyBossDamage(int heroId, int damage);
+    void applyBossDamage(int heroId, int damage, double distanceFactor = 1.0);
     void checkOutcome();
+    void grantRewards();
+    void shutdownThreads(Outcome finalOutcome);
     void publish(EventType type, int actorId, int targetId, int value,
                  const QString& text, const QString& mechanism);
+    void advanceClockLocked();
     int currentElapsedMs() const;
     std::shared_ptr<Character> heroById(int id) const;
 
@@ -111,18 +120,23 @@ private:
     std::vector<std::shared_ptr<Character>> heroes_;
 
     std::atomic<Outcome> outcome_{Outcome::Ongoing};
+    std::atomic<BattlePhase> lifecycle_{BattlePhase::Preparing};
     std::atomic<bool> running_{false};
     std::atomic<bool> paused_{false};
     std::atomic<bool> stopRequested_{false};
+    std::atomic<bool> finalized_{false};
+    std::atomic<bool> rewardsGranted_{false};
     std::atomic<int> elapsedCacheMs_{0};
     std::atomic<int> heroesDown_{0};
     std::atomic<double> speed_{1.0};
     std::array<std::atomic_flag, 5> rewardClaimed_{};
 
+    // Reloj de simulación: acumula tiempo con la velocidad vigente en cada
+    // intervalo. Cambiar de velocidad nunca desplaza el reloj hacia atrás.
     mutable std::mutex clockMutex_;
-    std::chrono::steady_clock::time_point startTime_;
-    std::chrono::milliseconds pausedTotal_{0};
-    std::chrono::steady_clock::time_point pauseStarted_;
+    std::chrono::steady_clock::time_point lastWallTime_;
+    long long accumulatedMs_ = 0;
+    double lastSpeed_ = 1.0;
 
     mutable std::mutex pauseMutex_;
     std::condition_variable pauseChanged_;

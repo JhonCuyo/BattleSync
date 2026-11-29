@@ -34,7 +34,23 @@ void SimulationController::togglePause() {
 
 void SimulationController::stop() {
     timer_.stop();
-    if (session_) session_->stop();
+    if (!session_) return;
+    session_->stop();
+    // La cancelación también se notifica: la UI puede volver al menú y
+    // decidir NO guardar una partida inconclusa.
+    snapshot_ = session_->snapshot();
+    emit snapshotReady(snapshot_);
+    const auto events = session_->drainEvents(200);
+    if (!events.empty()) {
+        QVector<GameEvent> batch;
+        batch.reserve(static_cast<qsizetype>(events.size()));
+        for (const auto& event : events) batch.push_back(event);
+        emit eventsReady(batch);
+    }
+    if (!finishedNotified_) {
+        finishedNotified_ = true;
+        emit battleFinished(snapshot_);
+    }
 }
 
 void SimulationController::submit(PlayerAction action) {
@@ -47,21 +63,32 @@ void SimulationController::setSpeed(double speed) {
 
 void SimulationController::poll() {
     if (!session_) return;
+
+    const bool finishedNow = !finishedNotified_ && session_->outcome() != Outcome::Ongoing;
+    if (finishedNow) {
+        // El resultado ya está decidido: se cierra la partida de forma
+        // ordenada ANTES de publicar la instantánea final.
+        timer_.stop();
+        session_->finalizeBattle();
+    }
+
     snapshot_ = session_->snapshot();
     emit snapshotReady(snapshot_);
 
-    const auto events = session_->drainEvents(200);
-    if (!events.empty()) {
+    // Drenaje completo (varios lotes si hiciera falta) para no perder los
+    // eventos de recompensa generados durante el cierre.
+    for (int batchIndex = 0; batchIndex < 8; ++batchIndex) {
+        const auto events = session_->drainEvents(200);
+        if (events.empty()) break;
         QVector<GameEvent> batch;
         batch.reserve(static_cast<qsizetype>(events.size()));
         for (const auto& event : events) batch.push_back(event);
         emit eventsReady(batch);
     }
 
-    if (!finishedNotified_ && snapshot_.outcome != Outcome::Ongoing) {
+    if (finishedNow) {
         finishedNotified_ = true;
-        timer_.stop();
-        session_->stop();
+        snapshot_ = session_->snapshot();
         emit battleFinished(snapshot_);
     }
 }

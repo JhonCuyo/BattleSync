@@ -14,6 +14,14 @@ public:
     void addPotion() { totalPotionsUsed_.fetch_add(1, std::memory_order_relaxed); }
     void addReward() { totalRewards_.fetch_add(1, std::memory_order_relaxed); }
 
+    void reset() {
+        totalDamage_.store(0, std::memory_order_relaxed);
+        totalHealing_.store(0, std::memory_order_relaxed);
+        totalAttacks_.store(0, std::memory_order_relaxed);
+        totalPotionsUsed_.store(0, std::memory_order_relaxed);
+        totalRewards_.store(0, std::memory_order_relaxed);
+    }
+
     void fill(GlobalStatsSnapshot& out) const {
         out.totalDamage = totalDamage_.load(std::memory_order_relaxed);
         out.totalHealing = totalHealing_.load(std::memory_order_relaxed);
