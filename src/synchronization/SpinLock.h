@@ -20,7 +20,11 @@ public:
         }
     }
 
-    bool try_lock() noexcept { return !flag_.test_and_set(std::memory_order_acquire); }
+    bool try_lock() noexcept {
+        if (!flag_.test_and_set(std::memory_order_acquire)) return true;
+        ++spins_; // contención observada por un intento fallido
+        return false;
+    }
 
     void unlock() noexcept { flag_.clear(std::memory_order_release); }
 

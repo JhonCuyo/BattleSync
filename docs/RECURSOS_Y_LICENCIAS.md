@@ -12,7 +12,7 @@ Todos los recursos visuales del proyecto son **originales** y fueron generados p
 | `assets/characters/*.svg` | Cinco héroes. |
 | `assets/icons/*.svg` | Logo, reloj, escudo, poción, cofre, estación y habilidades. |
 | `assets/effects/*.svg` | Ataques, magia, flechas, proyectiles, curación, anillo y brasas. |
-| `styles/dark.qss` | Tema oscuro de la interfaz. |
+| `resources/styles/dark.qss` | Tema oscuro de la interfaz (única copia, integrada en el QRC). |
 
 Para regenerarlos:
 
@@ -20,7 +20,7 @@ Para regenerarlos:
 python scripts/generate_assets.py
 ```
 
-Los SVG se integran en el ejecutable mediante `resources/resources.qrc`. AUTORCC resuelve los alias desde `resources/`, por lo que se usan rutas `../assets/...`. Se copió además `styles/dark.qss` a `resources/styles/dark.qss` para que el QRC pueda referenciarlo.
+Los SVG se integran en el ejecutable mediante `resources/resources.qrc`. AUTORCC resuelve los alias desde `resources/`, por lo que se usan rutas `../assets/...`. La hoja de estilo se consolidó en `resources/styles/dark.qss`; el duplicado anterior `styles/dark.qss` se eliminó del repositorio para evitar dos fuentes de verdad.
 
 ## Dependencias de software
 

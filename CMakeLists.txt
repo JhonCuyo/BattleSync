@@ -71,6 +71,7 @@ set(UI_SOURCES
     src/ui/SettingsWidget.cpp
     src/ui/ResultsWidget.cpp
     src/ui/CreditsWidget.cpp
+    src/laboratory/ExperimentWorker.cpp
 )
 
 qt_add_executable(BattleSync WIN32 ${UI_SOURCES})
