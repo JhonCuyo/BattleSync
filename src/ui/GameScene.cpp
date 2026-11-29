@@ -84,6 +84,7 @@ void GameScene::updateSnapshot(const GameSnapshot& snapshot) {
 }
 
 void GameScene::showFloatingText(double x, double y, const QString& text, const QColor& color) {
+    if (!visualEffects_) return;
     QFont font(QStringLiteral("Consolas"), 15, QFont::Bold);
     auto* item = addText(text, font);
     item->setDefaultTextColor(color);
@@ -93,6 +94,7 @@ void GameScene::showFloatingText(double x, double y, const QString& text, const 
 }
 
 void GameScene::showEffect(double x, double y, const QString& resource, double scale) {
+    if (!visualEffects_) return;
     QPixmap pixmap(resource);
     auto* item = addPixmap(pixmap.scaled(static_cast<int>(52 * scale),
                                          static_cast<int>(52 * scale),
@@ -145,7 +147,7 @@ void GameScene::applyEvents(const QVector<GameEvent>& events, const GameSnapshot
         case EventType::Potion:
         case EventType::Station:
             showEffect(x - 26, y - 26, QStringLiteral(":/assets/effects/heal.svg"), 1.3);
-            showFloatingText(x, y - 16, QStringLiteral("+%1").arg(event.type == EventType::Potion ? 40 : 20),
+            showFloatingText(x, y - 16, QStringLiteral("+%1").arg(event.value),
                              QColor(QStringLiteral("#9ad6a2")));
             break;
         case EventType::Reward:
@@ -162,6 +164,13 @@ void GameScene::applyEvents(const QVector<GameEvent>& events, const GameSnapshot
         case EventType::HeroDown:
             showFloatingText(x, y - 26, QStringLiteral("CAÍDO"),
                              QColor(QStringLiteral("#b9868b")));
+            break;
+        case EventType::Telegraph:
+            showEffect(400, 90, QStringLiteral(":/assets/effects/ring.svg"), 2.4);
+            showFloatingText(340, 120, event.text, QColor(QStringLiteral("#ff5b63")));
+            break;
+        case EventType::Hint:
+            showFloatingText(x, y - 30, event.text, QColor(QStringLiteral("#e6c675")));
             break;
         case EventType::Victory:
             showFloatingText(320, 250, QStringLiteral("¡VICTORIA!"),

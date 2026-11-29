@@ -7,9 +7,8 @@
 #include "ResultsWidget.h"
 #include "SettingsWidget.h"
 #include "SetupWidget.h"
-#include <QApplication>
 #include <QLabel>
-#include <QMessageBox>
+#include <QSettings>
 #include <QStatusBar>
 #include <QUuid>
 
@@ -40,6 +39,14 @@ MainWindow::MainWindow(QWidget* parent)
     stack_->addWidget(credits_);
     setCentralWidget(stack_);
 
+    // Los QSettings se aplican realmente al iniciar, no solo se guardan.
+    QSettings stored(QStringLiteral("UNSA"), QStringLiteral("BattleSync"));
+    resize(stored.value(QStringLiteral("resolution"), QSize(1366, 768)).toSize());
+    if (stored.value(QStringLiteral("fullScreen"), false).toBool()) showFullScreen();
+    lastConfiguration_.speed = stored.value(QStringLiteral("defaultSpeed"), 100).toInt() / 100.0;
+    battle_->setVisualEffects(stored.value(QStringLiteral("visualEffects"), true).toBool());
+    setup_->setConfiguration(lastConfiguration_);
+
     statusLabel_ = new QLabel(QStringLiteral("Listo · BattleSync 2.0"), this);
     statusBar()->addPermanentWidget(statusLabel_);
 
@@ -53,10 +60,7 @@ MainWindow::MainWindow(QWidget* parent)
     connect(setup_, &SetupWidget::backRequested, this, &MainWindow::showMenu);
     connect(setup_, &SetupWidget::startRequested, this, &MainWindow::startBattle);
 
-    connect(battle_, &BattleWidget::exitRequested, [this] {
-        controller_.stop();
-        showMenu();
-    });
+    connect(battle_, &BattleWidget::exitRequested, [this] { showMenu(); });
     connect(&controller_, &SimulationController::snapshotReady,
             battle_, &BattleWidget::updateSnapshot);
     connect(&controller_, &SimulationController::eventsReady, this,
@@ -82,6 +86,12 @@ MainWindow::MainWindow(QWidget* parent)
                     resize(size);
                 }
             });
+    connect(settings_, &SettingsWidget::simulationDefaultsApplied, this,
+            [this](double speed, bool visualEffects) {
+                lastConfiguration_.speed = speed;
+                controller_.setSpeed(speed);
+                battle_->setVisualEffects(visualEffects);
+            });
     connect(credits_, &CreditsWidget::backRequested, this, &MainWindow::showMenu);
 }
 
@@ -93,20 +103,21 @@ void MainWindow::startBattle(const GameConfiguration& configuration) {
     lastConfiguration_ = configuration.sanitized();
     currentEvents_.clear();
     currentMatchId_ = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    resultSaved_ = false;
     battle_->resetForNewBattle();
-    statusLabel_->setText(QStringLiteral("Batalla en curso Â· semilla %1 Â· %2")
-                              .arg(lastConfiguration_.seed)
-                              .arg(lastConfiguration_.synchronization
-                                   ? QStringLiteral("sincronizada")
-                                   : QStringLiteral("sin sincronizaciÃ³n lÃ³gica")));
+    statusLabel_->setText(QStringLiteral("Batalla en curso · semilla %1 · %2")
+                               .arg(lastConfiguration_.seed)
+                               .arg(lastConfiguration_.synchronization
+                                        ? QStringLiteral("sincronizada")
+                                        : QStringLiteral("sin sincronización lógica")));
     stack_->setCurrentWidget(battle_);
     controller_.start(lastConfiguration_);
 }
 
 void MainWindow::showMenu() {
-    controller_.stop();
+    if (controller_.hasSession()) controller_.stop();
     stack_->setCurrentWidget(menu_);
-    statusLabel_->setText(QStringLiteral("Listo Â· BattleSync 1.0"));
+    statusLabel_->setText(QStringLiteral("Listo · BattleSync 2.0"));
 }
 
 void MainWindow::showSetup() {
@@ -114,9 +125,7 @@ void MainWindow::showSetup() {
     stack_->setCurrentWidget(setup_);
 }
 
-void MainWindow::showLaboratory() {
-    stack_->setCurrentWidget(laboratory_);
-}
+void MainWindow::showLaboratory() { stack_->setCurrentWidget(laboratory_); }
 
 void MainWindow::showHistory() {
     history_->refresh();
@@ -127,6 +136,14 @@ void MainWindow::showSettings() { stack_->setCurrentWidget(settings_); }
 void MainWindow::showCredits() { stack_->setCurrentWidget(credits_); }
 
 void MainWindow::onBattleFinished(const GameSnapshot& snapshot) {
+    // Una cancelación no es un resultado: no se persiste ni se muestra como derrota.
+    if (snapshot.outcome == Outcome::Cancelled) {
+        statusLabel_->setText(QStringLiteral("Partida cancelada"));
+        return;
+    }
+    if (resultSaved_) return;
+    resultSaved_ = true;
+
     repository_.saveMatch(currentMatchId_, snapshot, currentEvents_);
     QVector<CharacterRecord> characters;
     for (const auto& match : repository_.loadMatches()) {
@@ -136,9 +153,15 @@ void MainWindow::onBattleFinished(const GameSnapshot& snapshot) {
         }
     }
     results_->setResult(snapshot, characters);
-    statusLabel_->setText(snapshot.outcome == Outcome::Victory
-                              ? QStringLiteral("Resultado: VICTORIA")
-                              : QStringLiteral("Resultado: DERROTA"));
+    switch (snapshot.outcome) {
+    case Outcome::Victory:
+        statusLabel_->setText(QStringLiteral("Resultado: VICTORIA")); break;
+    case Outcome::Defeat:
+        statusLabel_->setText(QStringLiteral("Resultado: DERROTA")); break;
+    case Outcome::Cancelled:
+    case Outcome::Ongoing:
+        break;
+    }
     stack_->setCurrentWidget(results_);
 }
 
@@ -147,4 +170,3 @@ void MainWindow::replayBattle() {
 }
 
 } // namespace bs
-

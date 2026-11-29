@@ -13,6 +13,9 @@ class QProgressBar;
 class QPushButton;
 class QSlider;
 class QPlainTextEdit;
+class QResizeEvent;
+class QShowEvent;
+class QTabWidget;
 class QTimer;
 class QTreeWidget;
 
@@ -29,6 +32,7 @@ public:
     void updateSnapshot(const GameSnapshot& snapshot);
     void appendEvents(const QVector<GameEvent>& events);
     void resetForNewBattle();
+    void setVisualEffects(bool enabled);
 
 signals:
     void exitRequested();
@@ -40,6 +44,9 @@ private slots:
 
 protected:
     void keyPressEvent(QKeyEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
+    void showEvent(QShowEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
     struct HeroCard {
@@ -53,6 +60,7 @@ private:
     void buildUi();
     void updateMonitor(const GameSnapshot& snapshot);
     void updateResources(const GameSnapshot& snapshot);
+    void fitArena();
     void send(PlayerAction action);
 
     SimulationController* controller_ = nullptr;

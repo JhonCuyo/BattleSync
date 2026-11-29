@@ -20,6 +20,7 @@ public:
 
     void updateSnapshot(const GameSnapshot& snapshot);
     void applyEvents(const QVector<GameEvent>& events, const GameSnapshot& snapshot);
+    void setVisualEffects(bool enabled) { visualEffects_ = enabled; }
 
 private:
     void ensureHeroes(const GameSnapshot& snapshot);
@@ -34,6 +35,7 @@ private:
     QGraphicsTextItem* potionLabel_ = nullptr;
     QGraphicsTextItem* stationLabel_ = nullptr;
     int lastEffectMs_ = 0;
+    bool visualEffects_ = true;
 };
 
 } // namespace bs

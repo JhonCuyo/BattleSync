@@ -89,6 +89,8 @@ void SettingsWidget::apply() {
     settings_.sync();
     const QSize size = resolutionCombo_->currentData().toSize();
     emit resolutionRequested(size, fullScreenCheck_->isChecked());
+    emit simulationDefaultsApplied(defaultSpeed_->value() / 100.0,
+                                   visualEffects_->isChecked());
 }
 
 void SettingsWidget::restore() {

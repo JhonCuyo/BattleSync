@@ -21,6 +21,7 @@ public:
 signals:
     void backRequested();
     void resolutionRequested(const QSize& size, bool fullScreen);
+    void simulationDefaultsApplied(double speed, bool visualEffects);
 
 private slots:
     void apply();

@@ -3,7 +3,10 @@
 #include "SimulationController.h"
 #include <QBrush>
 #include <QColor>
+#include <QEvent>
 #include <QFont>
+#include <QResizeEvent>
+#include <QShowEvent>
 #include <QGraphicsView>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -16,6 +19,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSlider>
+#include <QTabWidget>
 #include <QTextCursor>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
@@ -27,6 +31,9 @@ BattleWidget::BattleWidget(SimulationController* controller, QWidget* parent)
     : QFrame(parent), controller_(controller) {
     buildUi();
     setFocusPolicy(Qt::StrongFocus);
+    // Los botones y la vista pueden tomar el foco al pulsarlos; redirigimos
+    // sus eventos de teclado para que WASD/Q/E/R/F sigan funcionando siempre.
+    for (auto* child : findChildren<QWidget*>()) child->installEventFilter(this);
 }
 
 void BattleWidget::buildUi() {
@@ -90,12 +97,11 @@ void BattleWidget::buildUi() {
 
     technicalPanel_ = new QFrame(this);
     technicalPanel_->setObjectName(QStringLiteral("panel"));
-    technicalPanel_->setFixedWidth(330);
+    technicalPanel_->setMinimumWidth(300);
     auto* techLayout = new QVBoxLayout(technicalPanel_);
 
-    auto* threadTitle = new QLabel(QStringLiteral("MONITOR DE HILOS"), technicalPanel_);
-    threadTitle->setObjectName(QStringLiteral("gold"));
-    threadTree_ = new QTreeWidget(technicalPanel_);
+    auto* tabs = new QTabWidget(technicalPanel_);
+    threadTree_ = new QTreeWidget(tabs);
     threadTree_->setColumnCount(7);
     threadTree_->setHeaderLabels({QStringLiteral("Id"), QStringLiteral("Nombre"),
                                   QStringLiteral("Estado"), QStringLiteral("Operación"),
@@ -103,27 +109,34 @@ void BattleWidget::buildUi() {
                                   QStringLiteral("Ops")});
     threadTree_->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
     threadTree_->setRootIsDecorated(false);
+    for (int id = 0; id < 6; ++id) {
+        threadTree_->addTopLevelItem(new QTreeWidgetItem({QString::number(id)}));
+    }
 
-    auto* resourceTitle = new QLabel(QStringLiteral("RECURSOS COMPARTIDOS"), technicalPanel_);
-    resourceTitle->setObjectName(QStringLiteral("gold"));
-    resourceTree_ = new QTreeWidget(technicalPanel_);
+    resourceTree_ = new QTreeWidget(tabs);
     resourceTree_->setColumnCount(2);
     resourceTree_->setHeaderLabels({QStringLiteral("Recurso"), QStringLiteral("Estado")});
     resourceTree_->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     resourceTree_->setRootIsDecorated(false);
+    const QStringList resourceKeys = {
+        QStringLiteral("Pociones"), QStringLiteral("Estación de curación"),
+        QStringLiteral("Cofre"), QStringLiteral("Bloqueos adquiridos/liberados"),
+        QStringLiteral("Mensajes publicados/procesados"), QStringLiteral("Secciones críticas"),
+        QStringLiteral("Conflictos lógicos"), QStringLiteral("Hilos activos/esperando/finalizados"),
+        QStringLiteral("Daño / curación total"), QStringLiteral("Sincronización")
+    };
+    for (const auto& key : resourceKeys) {
+        resourceTree_->addTopLevelItem(new QTreeWidgetItem({key, QStringLiteral("—")}));
+    }
 
-    auto* logTitle = new QLabel(QStringLiteral("REGISTRO DE EVENTOS"), technicalPanel_);
-    logTitle->setObjectName(QStringLiteral("gold"));
-    eventLog_ = new QPlainTextEdit(technicalPanel_);
+    eventLog_ = new QPlainTextEdit(tabs);
     eventLog_->setReadOnly(true);
     eventLog_->setMaximumBlockCount(300);
 
-    techLayout->addWidget(threadTitle);
-    techLayout->addWidget(threadTree_, 2);
-    techLayout->addWidget(resourceTitle);
-    techLayout->addWidget(resourceTree_, 1);
-    techLayout->addWidget(logTitle);
-    techLayout->addWidget(eventLog_, 2);
+    tabs->addTab(threadTree_, QStringLiteral("Hilos"));
+    tabs->addTab(resourceTree_, QStringLiteral("Recursos"));
+    tabs->addTab(eventLog_, QStringLiteral("Eventos"));
+    techLayout->addWidget(tabs);
     centerLayout->addWidget(technicalPanel_);
     root->addLayout(centerLayout, 1);
 
@@ -208,51 +221,59 @@ void BattleWidget::updateSnapshot(const GameSnapshot& snapshot) {
 }
 
 void BattleWidget::updateMonitor(const GameSnapshot& snapshot) {
-    threadTree_->clear();
     for (const auto& thread : snapshot.threads) {
-        auto* item = new QTreeWidgetItem({
-            QString::number(thread.id), thread.name, thread.state, thread.operation,
-            thread.resource, QString::number(thread.waitMs) + QStringLiteral(" ms"),
-            QString::number(thread.operations)
-        });
+        // Las filas se crean una sola vez: se actualizan, no se reconstruyen.
+        auto* item = threadTree_->topLevelItem(thread.id);
+        if (!item) continue;
+        item->setText(1, thread.name);
+        item->setText(2, thread.state);
+        item->setText(3, thread.operation);
+        item->setText(4, thread.resource);
+        item->setText(5, QString::number(thread.waitMs) + QStringLiteral(" ms"));
+        item->setText(6, QString::number(thread.operations));
         const QString color = thread.finished ? QStringLiteral("#6f626b")
-                            : thread.state == QStringLiteral("Esperando") ? QStringLiteral("#e6c675")
+                            : thread.state.contains(QStringLiteral("Esperando"))
+                                ? QStringLiteral("#e6c675")
                             : thread.state == QStringLiteral("Ejecutando") ? QStringLiteral("#8fd6a2")
                                                                           : QStringLiteral("#d9cdbd");
         for (int c = 0; c < item->columnCount(); ++c) item->setForeground(c, QBrush(QColor(color)));
-        threadTree_->addTopLevelItem(item);
     }
 }
 
 void BattleWidget::updateResources(const GameSnapshot& snapshot) {
-    resourceTree_->clear();
-    auto add = [this](const QString& key, const QString& value) {
-        resourceTree_->addTopLevelItem(new QTreeWidgetItem({key, value}));
+    auto setValue = [this](const QString& key, const QString& value) {
+        for (int i = 0; i < resourceTree_->topLevelItemCount(); ++i) {
+            auto* item = resourceTree_->topLevelItem(i);
+            if (item && item->text(0) == key) {
+                item->setText(1, value);
+                return;
+            }
+        }
     };
-    add(QStringLiteral("Pociones"), QStringLiteral("%1/%2 (bloqueos %3)")
-            .arg(snapshot.resources.potionsAvailable).arg(snapshot.resources.potionsInitial)
-            .arg(snapshot.resources.potionsLocked));
-    add(QStringLiteral("Estación de curación"), QStringLiteral("%1/%2 ocupadas · %3 esperando · bloqueos %4")
-            .arg(snapshot.resources.stationOccupied).arg(snapshot.resources.stationCapacity)
-            .arg(snapshot.resources.stationWaiting).arg(snapshot.resources.stationLocked));
-    add(QStringLiteral("Cofre"), snapshot.resources.chestOpen
-            ? QStringLiteral("ABIERTO · %1 objetos · %2 entregados · bloqueos %3")
-                .arg(snapshot.resources.chestRemaining).arg(snapshot.resources.rewardsClaimed)
-                .arg(snapshot.resources.chestLocked)
-            : QStringLiteral("Cerrado"));
-    add(QStringLiteral("Bloqueos adquiridos/liberados"),
-        QStringLiteral("%1 / %2").arg(snapshot.sync.lockAcquisitions).arg(snapshot.sync.lockReleases));
-    add(QStringLiteral("Mensajes publicados/procesados"),
-        QStringLiteral("%1 / %2").arg(snapshot.sync.messagesPublished).arg(snapshot.sync.messagesProcessed));
-    add(QStringLiteral("Secciones críticas"), QString::number(snapshot.sync.criticalSections));
-    add(QStringLiteral("Conflictos lógicos"), QString::number(snapshot.sync.conflicts));
-    add(QStringLiteral("Hilos activos/esperando/finalizados"),
-        QStringLiteral("%1 / %2 / %3").arg(snapshot.stats.threadsActive)
-            .arg(snapshot.stats.threadsWaiting).arg(snapshot.stats.threadsFinished));
-    add(QStringLiteral("Daño / curación total"),
-        QStringLiteral("%1 / %2").arg(snapshot.stats.totalDamage).arg(snapshot.stats.totalHealing));
-    add(QStringLiteral("Sincronización"), snapshot.synchronization
-            ? QStringLiteral("Activada") : QStringLiteral("DESACTIVADA (demo)"));
+    setValue(QStringLiteral("Pociones"), QStringLiteral("%1/%2 (bloqueos %3)")
+                 .arg(snapshot.resources.potionsAvailable).arg(snapshot.resources.potionsInitial)
+                 .arg(snapshot.resources.potionsLocked));
+    setValue(QStringLiteral("Estación de curación"), QStringLiteral("%1/%2 ocupadas · %3 esperando · bloqueos %4")
+                 .arg(snapshot.resources.stationOccupied).arg(snapshot.resources.stationCapacity)
+                 .arg(snapshot.resources.stationWaiting).arg(snapshot.resources.stationLocked));
+    setValue(QStringLiteral("Cofre"), snapshot.resources.chestOpen
+                 ? QStringLiteral("ABIERTO · %1 objetos · %2 entregados · bloqueos %3")
+                     .arg(snapshot.resources.chestRemaining).arg(snapshot.resources.rewardsClaimed)
+                     .arg(snapshot.resources.chestLocked)
+                 : QStringLiteral("Cerrado"));
+    setValue(QStringLiteral("Bloqueos adquiridos/liberados"),
+             QStringLiteral("%1 / %2").arg(snapshot.sync.lockAcquisitions).arg(snapshot.sync.lockReleases));
+    setValue(QStringLiteral("Mensajes publicados/procesados"),
+             QStringLiteral("%1 / %2").arg(snapshot.sync.messagesPublished).arg(snapshot.sync.messagesProcessed));
+    setValue(QStringLiteral("Secciones críticas"), QString::number(snapshot.sync.criticalSections));
+    setValue(QStringLiteral("Conflictos lógicos"), QString::number(snapshot.sync.conflicts));
+    setValue(QStringLiteral("Hilos activos/esperando/finalizados"),
+             QStringLiteral("%1 / %2 / %3").arg(snapshot.stats.threadsActive)
+                 .arg(snapshot.stats.threadsWaiting).arg(snapshot.stats.threadsFinished));
+    setValue(QStringLiteral("Daño / curación total"),
+             QStringLiteral("%1 / %2").arg(snapshot.stats.totalDamage).arg(snapshot.stats.totalHealing));
+    setValue(QStringLiteral("Sincronización"), snapshot.synchronization
+                 ? QStringLiteral("Activada") : QStringLiteral("DESACTIVADA (demo)"));
 }
 
 void BattleWidget::appendEvents(const QVector<GameEvent>& events) {
@@ -268,7 +289,10 @@ void BattleWidget::appendEvents(const QVector<GameEvent>& events) {
         case EventType::Heal:
         case EventType::Potion:
         case EventType::Station: color = QStringLiteral("#8fd6a2"); break;
-        case EventType::Conflict: color = QStringLiteral("#ff5b63"); break;
+        case EventType::Conflict:
+        case EventType::Telegraph: color = QStringLiteral("#ff5b63"); break;
+        case EventType::Hint:
+        case EventType::Replenish: color = QStringLiteral("#e6c675"); break;
         default: break;
         }
         QTextCursor cursor = eventLog_->textCursor();
@@ -313,6 +337,33 @@ void BattleWidget::keyPressEvent(QKeyEvent* event) {
     default: QFrame::keyPressEvent(event); return;
     }
     event->accept();
+}
+
+bool BattleWidget::eventFilter(QObject* watched, QEvent* event) {
+    if (event->type() == QEvent::KeyPress) {
+        keyPressEvent(static_cast<QKeyEvent*>(event));
+        return true;
+    }
+    return QFrame::eventFilter(watched, event);
+}
+
+void BattleWidget::showEvent(QShowEvent* event) {
+    QFrame::showEvent(event);
+    fitArena();
+    setFocus();
+}
+
+void BattleWidget::resizeEvent(QResizeEvent* event) {
+    QFrame::resizeEvent(event);
+    fitArena();
+}
+
+void BattleWidget::fitArena() {
+    if (view_ && scene_) view_->fitInView(scene_->sceneRect(), Qt::KeepAspectRatio);
+}
+
+void BattleWidget::setVisualEffects(bool enabled) {
+    if (scene_) scene_->setVisualEffects(enabled);
 }
 
 void BattleWidget::resetForNewBattle() {
