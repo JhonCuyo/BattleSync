@@ -112,6 +112,7 @@ Logs y evidencia: `docs/verification/` y `docs/screenshots/after/`. El guion rep
 - `8a5f10f` — Etapas 2–3: arena adaptable, HUD, animaciones por spritesheet y panel técnico.
 - `31468ae` — Etapa 4: menú inmersivo y selección visual de héroes.
 - `d983c92` — Etapas 5–6: rediseño de resultados, historial, ajustes y créditos.
-- Etapa 5 restante y cierre: laboratorio visual, capturas estables, verificación, corrección de overlays y reporte final.
+- `128cc0e` — Etapa 5: laboratorio visual, capturas estables y guion de verificación.
+- `f7527ba` — Etapa 7: corrección de overlays, verificación, capturas finales, despliegue y reporte.
 
 No se ha realizado push ni merge.
