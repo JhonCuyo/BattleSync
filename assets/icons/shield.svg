@@ -1,3 +1,3 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
-<path d="M24 4 L42 11 V26 Q42 38 24 44 Q6 38 6 26 V11 Z" fill="#5d6675" stroke="#c8a44a" stroke-width="3"/>
+<path d="M24 3 L43 11 V27 Q43 39 24 45 Q5 39 5 27 V11 Z" fill="#511720" stroke="#C6A15B" stroke-width="3"/><path d="M24 9 V39 M12 20 H36" stroke="#C6A15B" stroke-width="3" opacity="0.8"/><circle cx="24" cy="24" r="5" fill="#918B80"/>
 </svg>

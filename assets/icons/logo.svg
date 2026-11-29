@@ -1,9 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 170" width="600" height="170">
-<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0d99b"/><stop offset="1" stop-color="#b07c3c"/></linearGradient></defs>
-<path d="M20 70 H580 M20 82 H580" stroke="#8a5a34" stroke-width="2" opacity="0.7"/>
-<path d="M300 8 L325 34 L300 60 L275 34 Z" fill="#7c1c2c" stroke="#c8a44a" stroke-width="2"/>
-<circle cx="300" cy="34" r="7" fill="#e6c675"/>
-<text x="300" y="126" text-anchor="middle" font-family="Georgia,serif" font-size="76" font-weight="bold" fill="url(#g)" letter-spacing="4">BATTLESYNC</text>
-<text x="300" y="156" text-anchor="middle" font-family="Georgia,serif" font-size="22" fill="#b9868b" letter-spacing="6">CONCURRENT BOSS BATTLE</text>
-<path d="M40 140 L4 112 M560 140 L596 112" stroke="#8a5a34" stroke-width="3"/>
+<path d="M16 20 H300 L584 20 M16 150 H300 L584 150" stroke="#725F3D" stroke-width="3" opacity="0.7"/>
+<path d="M300 6 L352 58 L300 128 L248 58 Z" fill="#18171C" stroke="#C6A15B" stroke-width="4"/>
+<path d="M300 16 L338 56 L300 116 L262 56 Z" fill="none" stroke="#8C2332" stroke-width="2" opacity="0.8"/>
+<path d="M272 32 H294 Q308 32 308 44 Q308 53 298 56 Q310 59 310 70 Q310 84 294 84 H272 Z M282 40 V52 H293 Q299 52 299 46 Q299 40 293 40 Z M282 60 V76 H294 Q300 76 300 68 Q300 60 294 60 Z" fill="#E8DFC9"/>
+<path d="M331 32 H349 Q361 32 361 42 Q361 50 348 53 L334 56 Q332 58 340 60 L350 63 Q361 66 361 74 Q361 84 347 84 H325 V75 H345 Q351 75 351 70 Q351 66 343 64 L331 61 Q317 57 320 46 Q322 36 333 35 L341 34 V41 L331 41 Z" fill="#C6A15B"/>
+<path d="M268 94 H332 M276 102 H324" stroke="#AF6A6B" stroke-width="3" opacity="0.8"/>
 </svg>
