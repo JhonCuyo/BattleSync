@@ -1,8 +1,8 @@
 # PROGRESO DE BATTLESYNC
 
-**Estado actual:** V2.0 terminada y verificada en Debug y Release.  
-**Rama activa:** `feature/battlesync-v2-improvements` (local; **sin push ni merge**).  
-**Rama base:** `feature/battlesync-complete` (V1 terminada: commits `3147b22` y `1064875`).  
+**Estado actual:** V3.0 terminada y verificada en Debug y Release.  
+**Rama activa:** `feature/battlesync-v3-visual-ux` (local; **sin push ni merge**).  
+**Rama base:** `feature/battlesync-v2-improvements` (V2 terminada y verificada 50/50).  
 **Directorio:** `C:\Users\USER\BattleSync`.  
 **Fecha:** 29/11/2026.
 
@@ -212,3 +212,23 @@ No se dispone de una sesión gráfica interactiva para revisar manualmente cada 
 - Documento `docs/REDISENO_VISUAL_V3.md` creado con alcance, sistema visual, etapas, evidencia y limitaciones.
 - Script `scripts/verify_v3.ps1` preparado para builds Debug/Release, CTest, capturas a cinco resoluciones y fullscreen, y regeneración de `dist/BattleSync/` con `windeployqt`.
 - Build Debug de la Etapa 5 completado correctamente; CTest y Release pendientes en la etapa final.
+
+## Etapas 5–6 — Pantallas secundarias (completadas)
+
+Commit local: `d983c92` — rediseño visual de resultados, historial, ajustes y créditos.
+
+- `ResultsWidget`: banner con `Outcome` real, `StatusIndicator`, ocho `StatCard` alimentados por `snapshot.stats`, recursos reales, tarjetas de equipo con barras de vida y tabla de hilos. «Cancelada» se muestra como partida cancelada, nunca como derrota. Se añade un diálogo de historial con datos reales de `CsvRepository` sin cambiar la API usada por `MainWindow`.
+- `HistoryWidget`: filtros existentes más «Limpiar», tabla ordenable de 11 columnas reales, estados de cargando/sin resultados y diálogos de detalle y comparación con el mismo CSV.
+- `SettingsWidget`: eliminados los tres sliders de volumen inactivos; solo permanecen resolución (incluida 2560×1440), pantalla completa, velocidad inicial y efectos visuales, cada uno con tooltip y aplicado desde `QSettings`.
+- `CreditsWidget`: secciones Proyecto/Integrantes/Recursos con nombres exactos del archivo, `wordWrap`, ancho máximo y `QScrollArea` centrada.
+- Se mantienen todas las firmas públicas, signals y slots de `MainWindow`.
+
+## Etapa 7 — Verificación (completada)
+
+- Corregido fallo crítico detectado por las capturas: `buildOverlays()` estaba definido pero no se invocaba, dejando `helpOverlay_` y `pauseOverlay_` nulos; al iniciar una batalla se producía una violación de acceso. Ahora se llama desde `buildUi()`, se inicializa su geometría y `resetForNewBattle()` comprueba los punteros.
+- `scripts/verify_v3.ps1` ejecuta builds Debug/Release, CTest, capturas a 1280×720, 1366×768, 1600×900, 1920×1080 y 2560×1440, fullscreen, y regeneración de `dist/BattleSync/` con `windeployqt`.
+- 2560×1440 se captura con `QT_QPA_PLATFORM=offscreen` porque el escritorio virtual disponible es 1920×1080; el archivo resultante mide exactamente 2560×1440.
+- Resultados: Debug y Release compilan; CTest **50/50, 0 fallos** en ambos; las seis tandas de capturas terminan sin error; `dist/BattleSync/` contiene el ejecutable Release, DLLs Qt/MinGW y plugins. `windeployqt` solo emite un aviso no fatal sobre `dxcompiler.dll`/`dxil.dll`.
+- Cada resolución genera 23 imágenes: ocho páginas por `objectName`, ventana completa y recorridos reales de setup, batalla en curso, pausa, laboratorio, resultado del laboratorio y resultado real de batalla (a ×4 con el control existente, sin datos sintéticos).
+- Logs en `docs/verification/`; imágenes en `docs/screenshots/after/`; informe final en `docs/REDISENO_VISUAL_V3.md`.
+- Sin push ni merge.

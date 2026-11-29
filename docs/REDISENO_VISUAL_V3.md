@@ -61,10 +61,10 @@ Menú inmersivo con fondos proporcionales, brasas deterministas y navegación te
 Navegación lateral por los seis mecanismos, escenario visual con estados reales de hilos, configuración, progreso, tarjetas de resultado y registro real. Arquitectura asíncrona `ExperimentWorker` conservada.
 
 ### Etapa 6 — Pantallas secundarias
-Resultados, historial, ajustes y créditos reorganizados con jerarquía visual, scroll y textos adaptados. Los resultados cancelados no se presentan como derrotas. No existen controles de volumen decorativos porque el proyecto no incluye audio.
+Resultados, historial, ajustes y créditos reorganizados con jerarquía visual, scroll y textos adaptados. `ResultsWidget` usa `Outcome` real, ocho `StatCard` de `snapshot.stats`, recursos reales, tarjetas de equipo y tabla de hilos. Los resultados cancelados se rotulan «PARTIDA CANCELADA» con estado neutral, nunca como derrota. `HistoryWidget` conserva filtros y añade orden, estados vacíos/cargando y diálogos de detalle/comparación con datos del CSV. `SettingsWidget` elimina los tres sliders de volumen inactivos y documenta solo las opciones reales persistas; `CreditsWidget` reparte el contenido en secciones con `wordWrap` y `QScrollArea`.
 
 ### Etapa 7 — Verificación
-Pendiente de completar con los resultados finales de compilación, CTest, capturas y despliegue.
+Ver detalle en la sección 8. Incluye compilación Debug y Release, 50/50 pruebas en ambos modos, capturas de las ocho páginas y recorridos reales en cinco resoluciones, captura fullscreen y regeneración de `dist/BattleSync/` con `windeployqt`.
 
 ## 6. Evidencia visual
 
@@ -81,8 +81,37 @@ La carpeta `before` contiene la referencia V2. La carpeta `after` se regenera de
 - Las coordenadas lógicas de la arena siguen siendo `960×540`; el escalado es solo visual.
 - El panel técnico es redimensionable y su visibilidad se persiste en `QSettings`.
 - El reloj de renderizado del sprite es independiente del reloj de simulación, pero la posición y el estado provienen del `GameSnapshot`.
-- La revisión humana interactiva de cada transición y combinación de resolución/escalado de Windows puede quedar fuera del entorno automatizado; se documenta explícitamente lo verificado y lo no verificado.
+- La verificación automática cubre composición, ausencia de desbordes evidentes y capturas reproducibles. La revisión humana interactiva de transiciones y de escalado de Windows a 125 %/150 % no está disponible en este entorno; se documenta como no verificada.
+- El escritorio virtual usado para las pruebas tiene 1920×1080 pixels. Las cinco resoluciones se capturan con el plugin `offscreen` de Qt para obtener dimensiones exactas sin depender del marco de ventana ni del tamaño físico del monitor; la captura `fullscreen` se realiza en pantalla.
+- `windeployqt` emite un aviso no fatal sobre `dxcompiler.dll`/`dxil.dll`; el despliegue termina correctamente y contiene los binarios y plugins Qt necesarios.
 
-## 8. Estado final
+## 8. Verificación final
 
-Pendiente de actualizar tras la etapa 7.
+| Comprobación | Resultado |
+| --- | --- |
+| Build Debug (`cmake --build build/Debug -j 4`) | OK |
+| CTest Debug | OK · 50/50 pruebas, 0 fallos |
+| Build Release (`cmake --build build-release -j 4`) | OK |
+| CTest Release | OK · 50/50 pruebas, 0 fallos |
+| Capturas 1280×720 | OK · imágenes exactas y recorrido completo |
+| Capturas 1366×768 | OK · imágenes exactas y recorrido completo |
+| Capturas 1600×900 | OK · imágenes exactas y recorrido completo |
+| Capturas 1920×1080 | OK · 1920×1080 exacto |
+| Capturas 2560×1440 | OK · 2560×1440 exacto |
+| Captura fullscreen | OK · 1920×1080 en pantalla |
+| `dist/BattleSync/` con `windeployqt` | OK · exe, DLLs Qt/MinGW y plugins `platforms`, `imageformats`, `styles`, etc. |
+
+Cada carpeta de resolución contiene 23 capturas: las ocho páginas por `objectName`, la ventana completa correspondiente y los recorridos reales `10_setup_opened`, `11_battle_running`, `12_battle_paused`, `13_laboratory_opened`, `14_laboratory_result` y `15_results_real`. `15_results_real.png` se obtiene tras una batalla real acelerada a ×4 mediante el control de velocidad existente, sin datos sintéticos.
+
+Logs y evidencia: `docs/verification/` y `docs/screenshots/after/`. El guion reproducible es `scripts/verify_v3.ps1`.
+
+## 9. Resumen de commits locales
+
+- `d7a88f3` — Etapa 1: sistema visual, tema QSS y componentes reutilizables.
+- `b8491d9` — Etapa 2: recursos visuales originales y spritesheets animadas.
+- `8a5f10f` — Etapas 2–3: arena adaptable, HUD, animaciones por spritesheet y panel técnico.
+- `31468ae` — Etapa 4: menú inmersivo y selección visual de héroes.
+- `d983c92` — Etapas 5–6: rediseño de resultados, historial, ajustes y créditos.
+- Etapa 5 restante y cierre: laboratorio visual, capturas estables, verificación, corrección de overlays y reporte final.
+
+No se ha realizado push ni merge.

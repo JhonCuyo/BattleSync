@@ -197,6 +197,7 @@ SetupWidget::SetupWidget(QWidget* parent) : QFrame(parent) {
     advancedGroup_->setToolTip(QStringLiteral("Parámetros académicos reproducibles."));
     auto* advancedLayout = new QHBoxLayout(advancedGroup_);
     speedSlider_ = new QSlider(Qt::Horizontal, advancedGroup_);
+    speedSlider_->setObjectName(QStringLiteral("speedSlider"));
     speedSlider_->setRange(25, 400);
     speedSlider_->setValue(100);
     speedLabel_ = new QLabel(QStringLiteral("×1.00"), advancedGroup_);

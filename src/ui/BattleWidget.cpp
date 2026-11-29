@@ -110,6 +110,7 @@ void BattleWidget::buildUi() {
     buildArenaZone(root);
     buildHud(root);
     buildActionBar(root);
+    buildOverlays();
 }
 
 void BattleWidget::buildBossZone(QVBoxLayout* root) {
@@ -389,6 +390,7 @@ void BattleWidget::buildOverlays() {
     pauseLayout->addWidget(resume);
     pauseLayout->addWidget(controls);
     pauseLayout->addWidget(abandon);
+    pauseOverlay_->setGeometry(view_->rect());
     pauseOverlay_->hide();
 
     helpOverlay_ = new QFrame(view_);
@@ -414,6 +416,7 @@ void BattleWidget::buildOverlays() {
     helpLayout->addWidget(helpTitle);
     helpLayout->addWidget(guide);
     helpLayout->addWidget(close);
+    helpOverlay_->setGeometry(view_->rect());
     helpOverlay_->hide();
 }
 
@@ -738,8 +741,8 @@ void BattleWidget::resetForNewBattle() {
     eventLog_->clear();
     rebuildTechnicalModels();
     monitorTick_ = 0;
-    helpOverlay_->hide();
-    pauseOverlay_->hide();
+    if (helpOverlay_) helpOverlay_->hide();
+    if (pauseOverlay_) pauseOverlay_->hide();
     setFocus();
 }
 

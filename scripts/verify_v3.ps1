@@ -46,9 +46,13 @@ if (Test-Path $shots) {
     )
     foreach ($r in $resolutions) {
         New-Item -ItemType Directory -Force -Path (Join-Path $root $r.out) | Out-Null
-        & $shots --out (Join-Path $root $r.out) --width $r.w --height $r.h *>&1 |
+        # offscreen evita que el escritorio virtual recorte ventanas grandes.
+        $env:QT_QPA_PLATFORM = 'offscreen'
+        & $shots --out (Join-Path $root $r.out) --width $r.w --height $r.h 2>&1 |
             Tee-Object -FilePath (Join-Path $logDir ("shots_{0}x{1}.log" -f $r.w, $r.h))
-        Write-Result ("Capturas {0}x{1}" -f $r.w, $r.h) ($LASTEXITCODE -eq 0) "exit=$LASTEXITCODE"
+        $shotCode = $LASTEXITCODE
+        Remove-Item Env:QT_QPA_PLATFORM -ErrorAction SilentlyContinue
+        Write-Result ("Capturas {0}x{1}" -f $r.w, $r.h) ($shotCode -eq 0) "exit=$shotCode"
     }
     & $shots --out (Join-Path $root 'docs\screenshots\after\fullscreen') --fullscreen *>&1 |
         Tee-Object -FilePath (Join-Path $logDir 'shots_fullscreen.log')
@@ -63,9 +67,13 @@ $releaseExe = Join-Path $root 'build-release\bin\BattleSync.exe'
 if (Test-Path $releaseExe) {
     New-Item -ItemType Directory -Force -Path $dist | Out-Null
     Copy-Item -LiteralPath $releaseExe -Destination (Join-Path $dist 'BattleSync.exe') -Force
-    & windeployqt --release --no-translations (Join-Path $dist 'BattleSync.exe') *>&1 |
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'  # windeployqt escribe avisos no fatales en stderr.
+    & windeployqt --release --no-translations (Join-Path $dist 'BattleSync.exe') 2>&1 |
         Tee-Object -FilePath (Join-Path $logDir 'windeployqt.log')
-    Write-Result 'windeployqt' ($LASTEXITCODE -eq 0) "exit=$LASTEXITCODE"
+    $deployCode = $LASTEXITCODE
+    $ErrorActionPreference = $previousPreference
+    Write-Result 'windeployqt' ($deployCode -eq 0) "exit=$deployCode"
 } else {
     Write-Result 'Redistribuible' $false "No existe $releaseExe"
 }

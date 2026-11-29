@@ -1,0 +1,12 @@
+estado|paso|detalle
+OK|Debug build|exit=0
+OK|Debug CTest|exit=0
+OK|Release build|exit=0
+OK|Release CTest|exit=0
+OK|Capturas 1280x720|exit=0
+OK|Capturas 1366x768|exit=0
+OK|Capturas 1600x900|exit=0
+OK|Capturas 1920x1080|exit=0
+OK|Capturas 2560x1440|exit=0
+OK|Capturas fullscreen|exit=0
+OK|windeployqt|exit=0

@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QSlider>
 #include <QStackedWidget>
 #include <QThread>
 #include <QWidget>
@@ -42,6 +43,18 @@ bool clickByText(QWidget* root, const QString& needle) {
             settle(220);
             return true;
         }
+    }
+    return false;
+}
+
+bool waitForPage(QStackedWidget* stack, const QString& objectName, int maxMs) {
+    if (!stack) return false;
+    QElapsedTimer timer;
+    timer.start();
+    while (!timer.hasExpired(maxMs)) {
+        settle(100);
+        if (stack->currentWidget()
+            && stack->currentWidget()->objectName() == objectName) return true;
     }
     return false;
 }
@@ -91,8 +104,9 @@ int main(int argc, char* argv[]) {
 
     // Capturas estables de las ocho páginas, independientemente del orden del stack.
     const auto stacks = window.findChildren<QStackedWidget*>();
-    if (!stacks.isEmpty()) {
-        QStackedWidget* stack = stacks.first();
+    QStackedWidget* mainStack = stacks.isEmpty() ? nullptr : stacks.first();
+    if (mainStack) {
+        QStackedWidget* stack = mainStack;
         for (int i = 0; i < stack->count(); ++i) {
             QWidget* page = stack->widget(i);
             if (!page) continue;
@@ -108,7 +122,7 @@ int main(int argc, char* argv[]) {
         settle(160);
     }
 
-    // Recorrido real: menú -> configuración -> batalla.
+    // Recorrido real 1: menú -> configuración -> batalla -> pausa -> menú.
     if (clickByText(&window, QStringLiteral("JUGAR"))) {
         saveWindow(&window, output + QStringLiteral("/10_setup_opened.png"));
         if (clickByText(&window, QStringLiteral("INICIAR BATALLA"))) {
@@ -120,6 +134,22 @@ int main(int argc, char* argv[]) {
             }
             clickByText(&window, QStringLiteral("Salir"));
             settle(300);
+        }
+    }
+
+    // Recorrido real 2: batalla completa a ×4 para capturar resultados reales.
+    if (clickByText(&window, QStringLiteral("JUGAR"))) {
+        const auto sliders = window.findChildren<QSlider*>();
+        for (QSlider* slider : sliders) {
+            if (slider->objectName() == QLatin1String("speedSlider")) slider->setValue(400);
+        }
+        if (clickByText(&window, QStringLiteral("INICIAR BATALLA"))) {
+            const bool finished = waitForPage(mainStack, QStringLiteral("pageResults"), 60000);
+            settle(400);
+            saveWindow(&window, output + QStringLiteral("/15_results_real.png"));
+            qInfo() << "Resultado real capturado:" << finished;
+            if (mainStack) mainStack->setCurrentIndex(0);
+            settle(250);
         }
     }
 
