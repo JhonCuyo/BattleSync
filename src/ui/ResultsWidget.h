@@ -5,10 +5,18 @@
 
 #include "CsvRepository.h"
 
+class QGridLayout;
 class QLabel;
-class QPushButton;
+class QScrollArea;
+class QTableWidget;
 
 namespace bs {
+
+namespace ui {
+class GameButton;
+class StatCard;
+class StatusIndicator;
+} // namespace ui
 
 class ResultsWidget : public QFrame {
     Q_OBJECT
@@ -22,12 +30,28 @@ signals:
 
 private slots:
     void showDetails();
+    void showHistory();
 
 private:
-    QLabel* title_ = nullptr;
-    QLabel* summary_ = nullptr;
-    QLabel* totals_ = nullptr;
-    QPushButton* detailsButton_ = nullptr;
+    void buildUi();
+    void updateBanner(const GameSnapshot& snapshot);
+    void populateMetrics(const GameSnapshot& snapshot);
+    void populateResources(const GameSnapshot& snapshot);
+    void populateTeam(const GameSnapshot& snapshot, const QVector<CharacterRecord>& characters);
+    void populateThreads(const GameSnapshot& snapshot);
+    static QVector<CharacterRecord> effectiveCharacters(
+        const GameSnapshot& snapshot, const QVector<CharacterRecord>& characters);
+
+    QLabel* bannerTitle_ = nullptr;
+    QLabel* bannerSubtitle_ = nullptr;
+    ui::StatusIndicator* outcomeStatus_ = nullptr;
+    ui::StatusIndicator* syncStatus_ = nullptr;
+    QGridLayout* metricsGrid_ = nullptr;
+    QGridLayout* resourcesGrid_ = nullptr;
+    QGridLayout* teamGrid_ = nullptr;
+    QTableWidget* threadTable_ = nullptr;
+    QLabel* threadHint_ = nullptr;
+    ui::GameButton* detailsButton_ = nullptr;
     GameSnapshot lastSnapshot_;
     QVector<CharacterRecord> lastCharacters_;
 };
