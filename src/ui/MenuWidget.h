@@ -1,8 +1,11 @@
 #pragma once
 #include <QFrame>
 #include <QLabel>
+#include <QVector>
 
-class QPushButton;
+class QHideEvent;
+class QPaintEvent;
+class QShowEvent;
 class QTimer;
 
 namespace bs {
@@ -21,17 +24,18 @@ signals:
     void quitRequested();
 
 protected:
-    void resizeEvent(QResizeEvent* event) override;
+    void paintEvent(QPaintEvent* event) override;
+    void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
 
 private slots:
     void ambientTick();
 
 private:
-    QLabel* background_ = nullptr;
-    QLabel* logo_ = nullptr;
     QLabel* tagline_ = nullptr;
     QTimer* ambient_ = nullptr;
     double phase_ = 0.0;
+    QVector<QPointF> embers_;
 };
 
 } // namespace bs

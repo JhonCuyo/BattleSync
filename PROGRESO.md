@@ -194,3 +194,10 @@ No se dispone de una sesión gráfica interactiva para revisar manualmente cada 
 - Filtro de eventos de teclado corregido: solo consume WASD/Espacio/Q/E/R/F/Esc desde la arena; los controles conservan su navegación normal.
 - `CharacterSprite` migrado a spritesheets con reloj de renderizado a 33 ms, selección de frame por estado y transición de ataque no reiniciada en cada snapshot; posición visual interpolada sin alterar la lógica.
 - `GameScene` usa assets por fase del jefe, aura por fase, caché de pixmaps, efectos por clase de héroe, indicadores de peligro reales y límite de partículas activas.
+
+## Etapa 4 — Navegación: menú y selección (completada)
+
+- `MenuWidget` rediseñado como pantalla de inicio: fondo gótico con escalado proporcional y recorte controlado, viñeta, brasas deterministas, logotipo propio, subtítulo y navegación temática con iconos y estados.
+- El temporizador ambiental se detiene cuando el menú no está visible; se elimina la reescritura del stylesheet del subtítulo 16 veces por segundo.
+- `SetupWidget` sustituye el formulario por tarjetas visuales de los cinco héroes con estadísticas reales del motor (vida, daño, intervalo y habilidad), vista previa ampliada, selección de modo/dificultad/sincronización y panel avanzado plegable.
+- El modo automático deshabilita la selección de héroe y explica que la IA controla a los cinco; el modo manual habilita la elección. La lógica de `GameConfiguration` permanece intacta.
