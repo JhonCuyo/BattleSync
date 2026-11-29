@@ -1,0 +1,33 @@
+# Build artifacts
+/build/
+/build-*/
+/dist/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+Makefile
+build.ninja
+*.obj
+*.a
+*.exe.manifest
+
+# Logs and temporary files
+*.log
+*.tmp
+*.user
+*.user.*
+*.suo
+*.VC.db
+.vs/
+.idea/
+.vscode/
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# OS files
+Thumbs.db
+desktop.ini
+.DS_Store
