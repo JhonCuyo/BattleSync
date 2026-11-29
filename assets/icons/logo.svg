@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 170" width="600" height="170">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0d99b"/><stop offset="1" stop-color="#b07c3c"/></linearGradient></defs>
+<path d="M20 70 H580 M20 82 H580" stroke="#8a5a34" stroke-width="2" opacity="0.7"/>
+<path d="M300 8 L325 34 L300 60 L275 34 Z" fill="#7c1c2c" stroke="#c8a44a" stroke-width="2"/>
+<circle cx="300" cy="34" r="7" fill="#e6c675"/>
+<text x="300" y="126" text-anchor="middle" font-family="Georgia,serif" font-size="76" font-weight="bold" fill="url(#g)" letter-spacing="4">BATTLESYNC</text>
+<text x="300" y="156" text-anchor="middle" font-family="Georgia,serif" font-size="22" fill="#b9868b" letter-spacing="6">CONCURRENT BOSS BATTLE</text>
+<path d="M40 140 L4 112 M560 140 L596 112" stroke="#8a5a34" stroke-width="3"/>
+</svg>

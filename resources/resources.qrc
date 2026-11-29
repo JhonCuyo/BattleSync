@@ -1,0 +1,31 @@
+<RCC>
+    <qresource prefix="/">
+        <file>styles/dark.qss</file>
+        <file alias="assets/characters/warrior.svg">../assets/characters/warrior.svg</file>
+        <file alias="assets/characters/mage.svg">../assets/characters/mage.svg</file>
+        <file alias="assets/characters/archer.svg">../assets/characters/archer.svg</file>
+        <file alias="assets/characters/assassin.svg">../assets/characters/assassin.svg</file>
+        <file alias="assets/characters/healer.svg">../assets/characters/healer.svg</file>
+        <file alias="assets/bosses/guardian.svg">../assets/bosses/guardian.svg</file>
+        <file alias="assets/backgrounds/menu.svg">../assets/backgrounds/menu.svg</file>
+        <file alias="assets/backgrounds/arena.svg">../assets/backgrounds/arena.svg</file>
+        <file alias="assets/icons/potion.svg">../assets/icons/potion.svg</file>
+        <file alias="assets/icons/chest.svg">../assets/icons/chest.svg</file>
+        <file alias="assets/icons/healing_station.svg">../assets/icons/healing_station.svg</file>
+        <file alias="assets/icons/logo.svg">../assets/icons/logo.svg</file>
+        <file alias="assets/icons/skill_warrior.svg">../assets/icons/skill_warrior.svg</file>
+        <file alias="assets/icons/skill_mage.svg">../assets/icons/skill_mage.svg</file>
+        <file alias="assets/icons/skill_archer.svg">../assets/icons/skill_archer.svg</file>
+        <file alias="assets/icons/skill_assassin.svg">../assets/icons/skill_assassin.svg</file>
+        <file alias="assets/icons/skill_healer.svg">../assets/icons/skill_healer.svg</file>
+        <file alias="assets/icons/shield.svg">../assets/icons/shield.svg</file>
+        <file alias="assets/icons/clock.svg">../assets/icons/clock.svg</file>
+        <file alias="assets/effects/slash.svg">../assets/effects/slash.svg</file>
+        <file alias="assets/effects/magic.svg">../assets/effects/magic.svg</file>
+        <file alias="assets/effects/arrow.svg">../assets/effects/arrow.svg</file>
+        <file alias="assets/effects/heal.svg">../assets/effects/heal.svg</file>
+        <file alias="assets/effects/projectile.svg">../assets/effects/projectile.svg</file>
+        <file alias="assets/effects/ember.svg">../assets/effects/ember.svg</file>
+        <file alias="assets/effects/ring.svg">../assets/effects/ring.svg</file>
+    </qresource>
+</RCC>

@@ -1,0 +1,46 @@
+#pragma once
+#include "SynchronizationManager.h"
+#include "Types.h"
+#include <atomic>
+#include <mutex>
+
+namespace bs {
+
+// The Abyss Guardian. Su vida es el recurso compartido principal: con
+// sincronización se protege con mútex; sin ella se usa lectura/escritura
+// atómica separada para reproducir pérdida de actualizaciones sin UB.
+class Boss {
+public:
+    Boss(int maxHp, bool synchronized, SynchronizationManager& sync);
+
+    int hp() const;
+    int maxHp() const { return maxHp_; }
+    BossPhase phase() const { return phase_.load(std::memory_order_relaxed); }
+    bool isDefeated() const { return phase() == BossPhase::Defeated; }
+
+    int applyDamage(int amount);
+    bool advancePhase();
+    void markDefeated();
+
+    void chooseAttack(double rng);
+    int lastAttackKind() const;
+    QString attackName() const;
+
+private:
+    BossPhase targetPhase() const;
+
+    const int maxHp_;
+    const bool synchronized_;
+    SynchronizationManager& sync_;
+    mutable std::mutex hpMutex_;
+    int hp_;
+    std::atomic<int> unsafeHp_;
+    std::atomic<int> inFlight_{0};
+    std::atomic<BossPhase> phase_{BossPhase::Guardian};
+
+    mutable std::mutex attackMutex_;
+    int attackKind_ = 0;
+    QString attackName_ = QStringLiteral("Garra del Guardián");
+};
+
+} // namespace bs
