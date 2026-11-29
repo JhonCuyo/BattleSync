@@ -54,12 +54,15 @@ target_include_directories(battlesync_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/persistence
     ${CMAKE_CURRENT_SOURCE_DIR}/src/laboratory
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/theme
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/components
 )
 target_link_libraries(battlesync_core PUBLIC Qt6::Core Qt6::Gui Qt6::Widgets)
 target_compile_definitions(battlesync_core PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
 
-set(UI_SOURCES
-    src/main.cpp
+set(UI_WIDGET_SOURCES
+    src/ui/theme/Theme.cpp
+    src/ui/components/GameWidgets.cpp
     src/ui/MainWindow.cpp
     src/ui/MenuWidget.cpp
     src/ui/SetupWidget.cpp
@@ -74,10 +77,16 @@ set(UI_SOURCES
     src/laboratory/ExperimentWorker.cpp
 )
 
-qt_add_executable(BattleSync WIN32 ${UI_SOURCES})
+qt_add_executable(BattleSync WIN32 src/main.cpp ${UI_WIDGET_SOURCES})
 target_link_libraries(BattleSync PRIVATE battlesync_core Qt6::Widgets)
 set_target_properties(BattleSync PROPERTIES
     WIN32_EXECUTABLE TRUE
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+)
+
+qt_add_executable(BattleSyncScreenshots tools/screenshots.cpp ${UI_WIDGET_SOURCES})
+target_link_libraries(BattleSyncScreenshots PRIVATE battlesync_core Qt6::Widgets)
+set_target_properties(BattleSyncScreenshots PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
 

@@ -1,18 +1,14 @@
 #include "MainWindow.h"
+#include "Theme.h"
 #include <QApplication>
-#include <QFile>
 #include <QSettings>
 
 int main(int argc, char* argv[]) {
     QApplication application(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("UNSA"));
     QCoreApplication::setApplicationName(QStringLiteral("BattleSync"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("1.0.0"));
-
-    QFile style(QStringLiteral(":/styles/dark.qss"));
-    if (style.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        application.setStyleSheet(QString::fromUtf8(style.readAll()));
-    }
+    QCoreApplication::setApplicationVersion(QStringLiteral("3.0.0"));
+    bs::theme::apply(&application);
 
     QSettings settings(QStringLiteral("UNSA"), QStringLiteral("BattleSync"));
     const QSize size = settings.value(QStringLiteral("resolution"), QSize(1366, 768)).toSize();

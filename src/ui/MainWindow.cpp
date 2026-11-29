@@ -29,6 +29,15 @@ MainWindow::MainWindow(QWidget* parent)
     credits_ = new CreditsWidget(this);
 
     stack_ = new QStackedWidget(this);
+    stack_->setObjectName(QStringLiteral("mainStack"));
+    menu_->setObjectName(QStringLiteral("pageMenu"));
+    setup_->setObjectName(QStringLiteral("pageSetup"));
+    battle_->setObjectName(QStringLiteral("pageBattle"));
+    laboratory_->setObjectName(QStringLiteral("pageLaboratory"));
+    history_->setObjectName(QStringLiteral("pageHistory"));
+    settings_->setObjectName(QStringLiteral("pageSettings"));
+    results_->setObjectName(QStringLiteral("pageResults"));
+    credits_->setObjectName(QStringLiteral("pageCredits"));
     stack_->addWidget(menu_);
     stack_->addWidget(setup_);
     stack_->addWidget(battle_);
@@ -47,7 +56,7 @@ MainWindow::MainWindow(QWidget* parent)
     battle_->setVisualEffects(stored.value(QStringLiteral("visualEffects"), true).toBool());
     setup_->setConfiguration(lastConfiguration_);
 
-    statusLabel_ = new QLabel(QStringLiteral("Listo · BattleSync 2.0"), this);
+    statusLabel_ = new QLabel(QStringLiteral("Listo · BattleSync 3.0"), this);
     statusBar()->addPermanentWidget(statusLabel_);
 
     connect(menu_, &MenuWidget::playRequested, this, &MainWindow::showSetup);
@@ -117,7 +126,7 @@ void MainWindow::startBattle(const GameConfiguration& configuration) {
 void MainWindow::showMenu() {
     if (controller_.hasSession()) controller_.stop();
     stack_->setCurrentWidget(menu_);
-    statusLabel_->setText(QStringLiteral("Listo · BattleSync 2.0"));
+    statusLabel_->setText(QStringLiteral("Listo · BattleSync 3.0"));
 }
 
 void MainWindow::showSetup() {

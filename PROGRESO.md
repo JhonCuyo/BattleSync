@@ -160,3 +160,19 @@ No se dispone de una sesión gráfica interactiva para revisar manualmente cada 
 - No inventar datos, resultados ni funcionalidad.
 - No eliminar el historial ni datos personales del usuario.
 - No hacer push ni merge sin autorización.
+
+---
+
+# V3.0 — Rediseño visual integral y UX (en curso)
+
+## Etapa 1 — Sistema visual (completada)
+
+- Rama local `feature/battlesync-v3-visual-ux` creada desde V2.0; sin push ni merge.
+- Auditoría de la capa gráfica: `MainWindow`, 8 pantallas, QSS, QRC y assets SVG.
+- Referencia inicial capturada con la nueva herramienta `tools/screenshots.cpp` en `docs/screenshots/before/`.
+- Paleta única V3 centralizada en `src/ui/theme/Theme.h` (abismo, ceniza, sangre, oro, arcano, vital, texto).
+- `Theme::apply()` aplica tipografía y QSS desde un único punto (`src/main.cpp`); versión de aplicación actualizada a 3.0.0.
+- `resources/styles/dark.qss` reestructurado: sin regla global `QWidget`, selectores por página, rol de botón, tarjetas, barras, estados, foco, deshabilitados y tooltips.
+- Componentes reutilizables nuevos en `src/ui/components/GameWidgets.*`: `GameButton`, `SectionHeader`, `HealthBar`, `StatusIndicator`, `StatCard`, `HeroCard`.
+- `MainWindow` asigna `objectName` estable a cada página (`pageMenu` … `pageCredits`) para QSS y automatización.
+- Herramienta de capturas corregida para cargar el mismo tema que la aplicación.
