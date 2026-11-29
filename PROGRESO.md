@@ -201,3 +201,14 @@ No se dispone de una sesión gráfica interactiva para revisar manualmente cada 
 - El temporizador ambiental se detiene cuando el menú no está visible; se elimina la reescritura del stylesheet del subtítulo 16 veces por segundo.
 - `SetupWidget` sustituye el formulario por tarjetas visuales de los cinco héroes con estadísticas reales del motor (vida, daño, intervalo y habilidad), vista previa ampliada, selección de modo/dificultad/sincronización y panel avanzado plegable.
 - El modo automático deshabilita la selección de héroe y explica que la IA controla a los cinco; el modo manual habilita la elección. La lógica de `GameConfiguration` permanece intacta.
+
+## Etapa 5 — Laboratorio (implementada; verificación pendiente)
+
+- `LaboratoryWidget` reorganizado en navegación lateral de seis mecanismos y contenido desplazable con explicación, configuración, escenario, resultados y registro.
+- `ui::MechanismStage` (`src/ui/components/MechanismStage.*`) muestra hilos, estados, operación, resultado y espera exclusivamente desde `ExperimentResult.threadStates`; el progreso y el mensaje provienen de señales reales del worker.
+- Resultados presentados en tarjetas de expectativa/obtención y estado con semántica de color y texto; se elimina el stylesheet inline del veredicto.
+- Arquitectura asíncrona `ExperimentWorker`/`QThread` intacta. Cancelación y persistencia CSV sin cambios de comportamiento.
+- Herramienta de capturas reescrita con nombres de archivo estables por `objectName`, recorrido real menú→batalla→pausa y ejecución real de un experimento de laboratorio.
+- Documento `docs/REDISENO_VISUAL_V3.md` creado con alcance, sistema visual, etapas, evidencia y limitaciones.
+- Script `scripts/verify_v3.ps1` preparado para builds Debug/Release, CTest, capturas a cinco resoluciones y fullscreen, y regeneración de `dist/BattleSync/` con `windeployqt`.
+- Build Debug de la Etapa 5 completado correctamente; CTest y Release pendientes en la etapa final.

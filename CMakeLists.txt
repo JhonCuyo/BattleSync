@@ -64,6 +64,7 @@ set(UI_WIDGET_SOURCES
     src/ui/theme/Theme.cpp
     src/ui/components/GameWidgets.cpp
     src/ui/components/ArenaView.cpp
+    src/ui/components/MechanismStage.cpp
     src/ui/MainWindow.cpp
     src/ui/MenuWidget.cpp
     src/ui/SetupWidget.cpp

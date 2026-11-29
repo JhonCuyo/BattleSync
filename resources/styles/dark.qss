@@ -50,6 +50,8 @@ QPushButton#gameButton[role="destructive"] { background: #3A1A22; border: 1px so
 QPushButton#gameButton[role="destructive"]:hover { background: #5A1F2B; }
 QPushButton#gameButton[role="ghost"] { background: transparent; border: 1px solid transparent; color: #C6A15B; }
 QPushButton#gameButton[role="ghost"]:hover { background: rgba(198,161,91,22); border-color: #3A3340; }
+QPushButton#gameButton:disabled { background: #18171C; color: #6A6470; border-color: #2A2730; }
+QPushButton#gameButton:focus { outline: 1px solid #C6A15B; border-color: #C6A15B; }
 
 QPushButton#heroCard { background: #18171C; border: 1px solid #3A3340; border-radius: 8px; padding: 10px; text-align: left; }
 QPushButton#heroCard:hover { border-color: #C6A15B; background: #24222A; }
@@ -59,6 +61,7 @@ QLabel#heroName { color: #E8DFC9; font-family: "Palatino Linotype", Georgia, ser
 QLabel#heroClass { color: #C6A15B; font-size: 11px; letter-spacing: 1px; }
 QLabel#heroStats { color: #E8DFC9; font-size: 10px; }
 QLabel#heroDescription { color: #9A9182; font-size: 10px; }
+QLabel#heroPortrait { border: 1px solid #3A3340; border-radius: 6px; background: transparent; }
 QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit, QTextEdit {
     background: #18171C; color: #E8DFC9; border: 1px solid #3A3340;
     border-radius: 4px; padding: 5px 8px; selection-background-color: #7954A3;
@@ -92,6 +95,9 @@ QProgressBar { background: #08080A; border: 1px solid #3A3340; border-radius: 4p
 QProgressBar::chunk { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #8C2332, stop:1 #C6A15B); border-radius: 3px; }
 QProgressBar#heal::chunk, QProgressBar[barRole="hero"]::chunk { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #4F9870, stop:1 #9FD3B4); }
 QProgressBar#bossHealth { min-height: 22px; font-size: 12px; font-weight: bold; }
+QProgressBar#labProgress { min-height: 14px; font-size: 10px; }
+QProgressBar#labProgress::chunk { background: #7954A3; border-radius: 3px; }
+QWidget#mechanismStage { background: transparent; }
 QWidget#healthBar, QWidget#statusIndicator, QWidget#sectionHeader { background: transparent; }
 QFrame#statCard { background: #18171C; border: 1px solid #3A3340; border-left: 3px solid #C6A15B; border-radius: 6px; }
 QLabel#statCaption { color: #9A9182; font-size: 10px; letter-spacing: 1px; }

@@ -16,7 +16,7 @@ namespace bs {
 
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent), controller_(this), repository_() {
-    setWindowTitle(QStringLiteral("BattleSync · Concurrent Boss Battle"));
+    setWindowTitle(QStringLiteral("BattleSync 3.0 · Concurrent Boss Battle"));
     setWindowIcon(QIcon(QStringLiteral(":/assets/icons/logo.svg")));
 
     menu_ = new MenuWidget(this);

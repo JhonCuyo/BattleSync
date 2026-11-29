@@ -2,21 +2,26 @@
 #include "ExperimentRunner.h"
 #include <QFrame>
 #include <QPointer>
+#include <QVector>
 
+class QButtonGroup;
 class QCheckBox;
-class QComboBox;
 class QLabel;
-class QProgressBar;
-class QPushButton;
-class QSpinBox;
 class QPlainTextEdit;
+class QScrollArea;
+class QSpinBox;
 class QThread;
-class QTreeWidget;
+class QVBoxLayout;
 
 namespace bs {
 
 class CsvRepository;
 class ExperimentWorker;
+namespace ui {
+class GameButton;
+class MechanismStage;
+class StatCard;
+}
 
 class LaboratoryWidget : public QFrame {
     Q_OBJECT
@@ -43,23 +48,25 @@ private:
     ExperimentRequest request() const;
 
     CsvRepository& repository_;
-    QComboBox* experimentCombo_ = nullptr;
+    int experimentIndex_ = 0;
+    QButtonGroup* experimentGroup_ = nullptr;
+    QVector<ui::GameButton*> experimentButtons_;
     QCheckBox* syncCheck_ = nullptr;
     QSpinBox* workersSpin_ = nullptr;
     QSpinBox* capacitySpin_ = nullptr;
     QSpinBox* iterationsSpin_ = nullptr;
     QSpinBox* repetitionsSpin_ = nullptr;
-    QLabel* explanation_ = nullptr;
-    QLabel* progressLabel_ = nullptr;
-    QProgressBar* progressBar_ = nullptr;
-    QLabel* expectedLabel_ = nullptr;
-    QLabel* obtainedLabel_ = nullptr;
+    QLabel* explanationTitle_ = nullptr;
+    QLabel* explanationText_ = nullptr;
+    ui::MechanismStage* stage_ = nullptr;
+    ui::StatCard* expectedCard_ = nullptr;
+    ui::StatCard* obtainedCard_ = nullptr;
     QLabel* verdictLabel_ = nullptr;
-    QLabel* referenceLabel_ = nullptr;
-    QTreeWidget* threadTree_ = nullptr;
+    QLabel* detailsLabel_ = nullptr;
     QPlainTextEdit* log_ = nullptr;
-    QPushButton* runButton_ = nullptr;
-    QPushButton* cancelButton_ = nullptr;
+    ui::GameButton* runButton_ = nullptr;
+    ui::GameButton* cancelButton_ = nullptr;
+    QScrollArea* scrollArea_ = nullptr;
 
     QThread* workerThread_ = nullptr;
     QPointer<ExperimentWorker> worker_;

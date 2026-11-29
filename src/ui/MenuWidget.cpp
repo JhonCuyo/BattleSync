@@ -10,6 +10,7 @@
 #include <QLabel>
 #include <QPainter>
 #include <QPixmap>
+#include <QResizeEvent>
 #include <QShowEvent>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -21,6 +22,7 @@ namespace bs {
 MenuWidget::MenuWidget(QWidget* parent) : QFrame(parent) {
     setObjectName(QStringLiteral("pageMenu"));
     setAttribute(Qt::WA_StyledBackground, false);
+    background_ = QPixmap(QStringLiteral(":/assets/backgrounds/menu.svg"));
 
     auto* root = new QHBoxLayout(this);
     root->setContentsMargins(28, 24, 28, 24);
@@ -107,16 +109,25 @@ void MenuWidget::ambientTick() {
     update();
 }
 
+void MenuWidget::resizeEvent(QResizeEvent* event) {
+    QFrame::resizeEvent(event);
+    rebuildBackground();
+}
+
+void MenuWidget::rebuildBackground() {
+    if (background_.isNull() || size() == cachedSize_) return;
+    cachedSize_ = size();
+    scaledBackground_ = background_.scaled(size(), Qt::KeepAspectRatioByExpanding,
+                                           Qt::SmoothTransformation);
+}
+
 void MenuWidget::paintEvent(QPaintEvent* event) {
     QFrame::paintEvent(event);
+    rebuildBackground();
     QPainter painter(this);
-    const QPixmap background(QStringLiteral(":/assets/backgrounds/menu.svg"));
-    if (!background.isNull()) {
-        const QSize scaled = background.size().scaled(width(), height(),
-                                                      Qt::KeepAspectRatioByExpanding);
-        const QRect target((width() - scaled.width()) / 2, (height() - scaled.height()) / 2,
-                           scaled.width(), scaled.height());
-        painter.drawPixmap(target, background);
+    if (!scaledBackground_.isNull()) {
+        painter.drawPixmap((width() - scaledBackground_.width()) / 2,
+                           (height() - scaledBackground_.height()) / 2, scaledBackground_);
     }
 
     // Viñeta lateral: mantiene legible la navegación sin aplanar el fondo.

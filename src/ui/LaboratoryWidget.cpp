@@ -1,147 +1,228 @@
 #include "LaboratoryWidget.h"
+
 #include "CsvRepository.h"
 #include "ExperimentWorker.h"
-#include <QApplication>
+#include "Theme.h"
+#include "components/GameWidgets.h"
+#include "components/MechanismStage.h"
+
+#include <QButtonGroup>
 #include <QCheckBox>
-#include <QComboBox>
 #include <QDateTime>
-#include <QFormLayout>
+#include <QFrame>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPlainTextEdit>
-#include <QProgressBar>
-#include <QPushButton>
+#include <QScrollArea>
 #include <QSpinBox>
+#include <QStyle>
 #include <QThread>
-#include <QTreeWidget>
-#include <QTreeWidgetItem>
-#include <QUuid>
 #include <QVBoxLayout>
+#include <QUuid>
+#include <algorithm>
 
 namespace bs {
-
 namespace {
+
+const char* kNames[] = {
+    "Mútex — actualización perdida",
+    "Semáforos — estación de curación",
+    "Monitores — espera y notificación",
+    "Spinlocks — comparativa con mútex",
+    "Paso de mensajes — productores/consumidor",
+    "Operaciones atómicas — incrementos"
+};
+
+const char* kIcons[] = {
+    "shield", "resource", "clock", "critical", "arrow", "ring"
+};
+
 const char* kExplanations[] = {
-    "MÚTEX — Dos héroes atacan una vida compartida (100 HP). Sin exclusión mutua, las lecturas y "
+    "Dos héroes atacan una vida compartida (100 HP). Sin exclusión mutua, las lecturas y "
     "escrituras se intercalan y una actualización se pierde. Con std::mutex el resultado es 30 HP.",
-    "SEMÁFOROS — Cinco héroes compiten por una estación con capacidad limitada. El semáforo contador "
+    "Cinco héroes compiten por una estación con capacidad limitada. El semáforo contador "
     "garantiza que nunca se supere la capacidad; los demás esperan un permiso y lo liberan al salir.",
-    "MONITORES — Los hilos esperan dentro del monitor mientras no haya pociones. La variable de condición "
+    "Los hilos esperan dentro del monitor mientras no haya pociones. La variable de condición "
     "con predicado evita despertar espurios; notify_all() despierta a todos tras reponer recursos.",
-    "SPINLOCKS — Se compara un spinlock (std::atomic_flag) con std::mutex bajo igual carga. El spinlock "
+    "Se compara un spinlock (std::atomic_flag) con std::mutex bajo igual carga. El spinlock "
     "gira activamente: conviene en secciones muy breves; el mútex cede la CPU al contendor.",
-    "PASO DE MENSAJES — Varios productores envían mensajes a una cola segura; un consumidor los procesa "
+    "Varios productores envían mensajes a una cola segura; un consumidor los procesa "
     "y close() permite un cierre ordenado sin perder los mensajes ya encolados.",
-    "OPERACIONES ATÓMICAS — fetch_add es indivisible. Una pareja load/store, aunque ambos sean atómicos, "
+    "fetch_add es indivisible. Una pareja load/store, aunque ambos sean atómicos, "
     "no es atómica como operación compuesta y pierde incrementos bajo contención."
 };
+
+QString iconPath(const char* name) {
+    return QStringLiteral(":/assets/icons/%1.svg").arg(QString::fromLatin1(name));
+}
+
 } // namespace
 
 LaboratoryWidget::LaboratoryWidget(CsvRepository& repository, QWidget* parent)
     : QFrame(parent), repository_(repository) {
-    setObjectName(QStringLiteral("panel"));
-    auto* root = new QVBoxLayout(this);
+    setObjectName(QStringLiteral("pageLaboratory"));
 
-    auto* title = new QLabel(QStringLiteral("LABORATORIO DE CONCURRENCIA"), this);
-    title->setObjectName(QStringLiteral("title"));
-    title->setAlignment(Qt::AlignCenter);
-    root->addWidget(title);
+    auto* root = new QHBoxLayout(this);
+    root->setContentsMargins(14, 12, 14, 12);
+    root->setSpacing(12);
 
-    auto* configuration = new QGroupBox(QStringLiteral("Configuración del experimento"), this);
-    auto* form = new QFormLayout(configuration);
-    experimentCombo_ = new QComboBox(configuration);
-    experimentCombo_->addItems({
-        QStringLiteral("1 · Mútex — actualización perdida"),
-        QStringLiteral("2 · Semáforos — estación de curación"),
-        QStringLiteral("3 · Monitores — espera y notificación"),
-        QStringLiteral("4 · Spinlocks — comparativa con mútex"),
-        QStringLiteral("5 · Paso de mensajes — productores/consumidor"),
-        QStringLiteral("6 · Operaciones atómicas — incrementos")
-    });
-    form->addRow(QStringLiteral("Experimento:"), experimentCombo_);
+    // Navegación por mecanismos ------------------------------------------
+    auto* nav = new QFrame(this);
+    nav->setObjectName(QStringLiteral("panelSub"));
+    nav->setFixedWidth(286);
+    auto* navLayout = new QVBoxLayout(nav);
+    navLayout->setContentsMargins(12, 14, 12, 14);
+    navLayout->setSpacing(7);
+    navLayout->addWidget(new ui::SectionHeader(
+        QStringLiteral("MECANISMOS"),
+        QStringLiteral("Seis experimentos con hilos reales."), nav));
 
-    syncCheck_ = new QCheckBox(QStringLiteral("Mecanismo de sincronización activado"), configuration);
+    experimentGroup_ = new QButtonGroup(nav);
+    for (int i = 0; i < 6; ++i) {
+        auto* button = new ui::GameButton(QString::fromLatin1(kNames[i]),
+                                          ui::GameButton::Role::Navigation,
+                                          iconPath(kIcons[i]), nav);
+        button->setCheckable(true);
+        button->setToolTip(QStringLiteral("Seleccionar el experimento %1").arg(i + 1));
+        experimentGroup_->addButton(button, i);
+        experimentButtons_.push_back(button);
+        navLayout->addWidget(button);
+    }
+    experimentGroup_->button(0)->setChecked(true);
+    connect(experimentGroup_, &QButtonGroup::idClicked,
+            this, &LaboratoryWidget::changeExperiment);
+
+    navLayout->addStretch(1);
+    auto* back = new ui::GameButton(QStringLiteral("Volver al menú"),
+                                    ui::GameButton::Role::Ghost,
+                                    QStringLiteral(":/assets/icons/nav_exit.svg"), nav);
+    connect(back, &QPushButton::clicked, this, &LaboratoryWidget::backRequested);
+    navLayout->addWidget(back);
+    root->addWidget(nav);
+
+    // Contenido -----------------------------------------------------------
+    scrollArea_ = new QScrollArea(this);
+    scrollArea_->setWidgetResizable(true);
+    scrollArea_->setFrameShape(QFrame::NoFrame);
+    auto* content = new QFrame(scrollArea_);
+    content->setObjectName(QStringLiteral("panelSub"));
+    auto* layout = new QVBoxLayout(content);
+    layout->setContentsMargins(16, 12, 16, 14);
+    layout->setSpacing(10);
+
+    layout->addWidget(new ui::SectionHeader(
+        QStringLiteral("LABORATORIO DE CONCURRENCIA"),
+        QStringLiteral("Cada resultado y cada hilo mostrado procede del experimento ejecutado."),
+        content));
+
+    auto* explanation = new QFrame(content);
+    explanation->setObjectName(QStringLiteral("panel"));
+    auto* explanationLayout = new QVBoxLayout(explanation);
+    explanationLayout->setContentsMargins(14, 10, 14, 10);
+    explanationLayout->setSpacing(4);
+    explanationTitle_ = new QLabel(explanation);
+    explanationTitle_->setObjectName(QStringLiteral("sectionTitle"));
+    explanationTitle_->setFont(theme::displayFont(17));
+    explanationText_ = new QLabel(explanation);
+    explanationText_->setObjectName(QStringLiteral("hint"));
+    explanationText_->setWordWrap(true);
+    explanationLayout->addWidget(explanationTitle_);
+    explanationLayout->addWidget(explanationText_);
+    layout->addWidget(explanation);
+
+    auto* config = new QGroupBox(QStringLiteral("CONFIGURACIÓN DEL EXPERIMENTO"), content);
+    auto* configLayout = new QHBoxLayout(config);
+    configLayout->setSpacing(10);
+    syncCheck_ = new QCheckBox(QStringLiteral("Sincronización activada"), config);
     syncCheck_->setChecked(true);
-    form->addRow(QStringLiteral("Modo:"), syncCheck_);
+    syncCheck_->setToolTip(QStringLiteral("Activa el mecanismo real bajo estudio; al desactivarlo se observa la inconsistencia esperada."));
+    configLayout->addWidget(syncCheck_);
 
-    workersSpin_ = new QSpinBox(configuration);
+    auto* grid = new QGridLayout();
+    workersSpin_ = new QSpinBox(config);
     workersSpin_->setRange(2, 8);
     workersSpin_->setValue(5);
-    form->addRow(QStringLiteral("Número de hilos:"), workersSpin_);
-
-    capacitySpin_ = new QSpinBox(configuration);
+    workersSpin_->setToolTip(QStringLiteral("Número real de hilos del experimento."));
+    capacitySpin_ = new QSpinBox(config);
     capacitySpin_->setRange(1, 4);
     capacitySpin_->setValue(2);
-    form->addRow(QStringLiteral("Capacidad / pociones:"), capacitySpin_);
-
-    iterationsSpin_ = new QSpinBox(configuration);
+    capacitySpin_->setToolTip(QStringLiteral("Capacidad real de la estación o número de pociones."));
+    iterationsSpin_ = new QSpinBox(config);
     iterationsSpin_->setRange(100, 20000);
     iterationsSpin_->setValue(2000);
-    form->addRow(QStringLiteral("Operaciones:"), iterationsSpin_);
-
-    repetitionsSpin_ = new QSpinBox(configuration);
+    iterationsSpin_->setToolTip(QStringLiteral("Operaciones a realizar por hilo."));
+    repetitionsSpin_ = new QSpinBox(config);
     repetitionsSpin_->setRange(1, 6);
     repetitionsSpin_->setValue(2);
-    form->addRow(QStringLiteral("Repeticiones:"), repetitionsSpin_);
-    root->addWidget(configuration);
+    repetitionsSpin_->setToolTip(QStringLiteral("Repeticiones independientes de la medición."));
 
-    explanation_ = new QLabel(this);
-    explanation_->setWordWrap(true);
-    explanation_->setObjectName(QStringLiteral("gold"));
-    root->addWidget(explanation_);
+    grid->addWidget(new QLabel(QStringLiteral("Hilos"), config), 0, 0);
+    grid->addWidget(workersSpin_, 0, 1);
+    grid->addWidget(new QLabel(QStringLiteral("Capacidad"), config), 0, 2);
+    grid->addWidget(capacitySpin_, 0, 3);
+    grid->addWidget(new QLabel(QStringLiteral("Operaciones"), config), 1, 0);
+    grid->addWidget(iterationsSpin_, 1, 1);
+    grid->addWidget(new QLabel(QStringLiteral("Repeticiones"), config), 1, 2);
+    grid->addWidget(repetitionsSpin_, 1, 3);
+    configLayout->addLayout(grid, 1);
+    layout->addWidget(config);
 
     auto* buttons = new QHBoxLayout();
-    runButton_ = new QPushButton(QStringLiteral("EJECUTAR EXPERIMENTO"), this);
-    runButton_->setObjectName(QStringLiteral("primary"));
-    cancelButton_ = new QPushButton(QStringLiteral("Cancelar"), this);
+    runButton_ = new ui::GameButton(QStringLiteral("EJECUTAR EXPERIMENTO"),
+                                    ui::GameButton::Role::Primary,
+                                    QStringLiteral(":/assets/icons/nav_play.svg"), content);
+    cancelButton_ = new ui::GameButton(QStringLiteral("Cancelar"),
+                                       ui::GameButton::Role::Destructive,
+                                       QStringLiteral(":/assets/icons/nav_exit.svg"), content);
+    auto* reset = new ui::GameButton(QStringLiteral("Reiniciar"),
+                                     ui::GameButton::Role::Ghost, QString(), content);
     cancelButton_->setEnabled(false);
-    auto* resetButton = new QPushButton(QStringLiteral("Reiniciar"), this);
-    auto* backButton = new QPushButton(QStringLiteral("Volver al menú"), this);
     connect(runButton_, &QPushButton::clicked, this, &LaboratoryWidget::runExperiment);
     connect(cancelButton_, &QPushButton::clicked, this, &LaboratoryWidget::cancelExperiment);
-    connect(resetButton, &QPushButton::clicked, this, &LaboratoryWidget::resetExperiment);
-    connect(backButton, &QPushButton::clicked, this, &LaboratoryWidget::backRequested);
-    connect(experimentCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &LaboratoryWidget::changeExperiment);
+    connect(reset, &QPushButton::clicked, this, &LaboratoryWidget::resetExperiment);
     buttons->addWidget(runButton_);
     buttons->addWidget(cancelButton_);
-    buttons->addWidget(resetButton);
-    buttons->addStretch();
-    buttons->addWidget(backButton);
-    root->addLayout(buttons);
+    buttons->addWidget(reset);
+    buttons->addStretch(1);
+    layout->addLayout(buttons);
 
-    progressBar_ = new QProgressBar(this);
-    progressBar_->setRange(0, 100);
-    progressBar_->setValue(0);
-    progressLabel_ = new QLabel(QStringLiteral("Estado: listo"), this);
-    progressLabel_->setObjectName(QStringLiteral("hint"));
-    root->addWidget(progressBar_);
-    root->addWidget(progressLabel_);
+    auto* stageFrame = new QFrame(content);
+    stageFrame->setObjectName(QStringLiteral("panel"));
+    auto* stageLayout = new QVBoxLayout(stageFrame);
+    stageLayout->setContentsMargins(4, 4, 4, 4);
+    stage_ = new ui::MechanismStage(stageFrame);
+    stageLayout->addWidget(stage_);
+    layout->addWidget(stageFrame, 1);
 
-    expectedLabel_ = new QLabel(QStringLiteral("Resultado esperado: —"), this);
-    obtainedLabel_ = new QLabel(QStringLiteral("Resultado obtenido: —"), this);
-    verdictLabel_ = new QLabel(QStringLiteral("Estado: —"), this);
-    referenceLabel_ = new QLabel(QStringLiteral("Referencia: —"), this);
-    referenceLabel_->setObjectName(QStringLiteral("hint"));
-    for (auto* label : {expectedLabel_, obtainedLabel_, verdictLabel_, referenceLabel_}) {
-        label->setWordWrap(true);
-        root->addWidget(label);
-    }
+    auto* results = new QHBoxLayout();
+    expectedCard_ = new ui::StatCard(QStringLiteral("Resultado esperado"), QStringLiteral("—"),
+                                     QStringLiteral("#C6A15B"), content);
+    obtainedCard_ = new ui::StatCard(QStringLiteral("Resultado obtenido"), QStringLiteral("—"),
+                                     QStringLiteral("#C6A15B"), content);
+    results->addWidget(expectedCard_);
+    results->addWidget(obtainedCard_);
+    layout->addLayout(results);
 
-    auto* lower = new QHBoxLayout();
-    threadTree_ = new QTreeWidget(this);
-    threadTree_->setColumnCount(5);
-    threadTree_->setHeaderLabels({QStringLiteral("Hilo"), QStringLiteral("Estado"),
-                                  QStringLiteral("Operación"), QStringLiteral("Resultado"),
-                                  QStringLiteral("Espera (ms)")});
-    threadTree_->setRootIsDecorated(false);
-    log_ = new QPlainTextEdit(this);
+    verdictLabel_ = new QLabel(QStringLiteral("Estado: —"), content);
+    verdictLabel_->setObjectName(QStringLiteral("hint"));
+    verdictLabel_->setWordWrap(true);
+    detailsLabel_ = new QLabel(QStringLiteral("Referencia: —"), content);
+    detailsLabel_->setObjectName(QStringLiteral("hint"));
+    detailsLabel_->setWordWrap(true);
+    layout->addWidget(verdictLabel_);
+    layout->addWidget(detailsLabel_);
+
+    layout->addWidget(new QLabel(QStringLiteral("REGISTRO REAL DEL EXPERIMENTO"), content));
+    log_ = new QPlainTextEdit(content);
     log_->setReadOnly(true);
     log_->setMaximumBlockCount(240);
-    lower->addWidget(threadTree_, 1);
-    lower->addWidget(log_, 2);
-    root->addLayout(lower, 1);
+    log_->setMinimumHeight(100);
+    layout->addWidget(log_, 1);
+
+    scrollArea_->setWidget(content);
+    root->addWidget(scrollArea_, 1);
 
     changeExperiment(0);
 }
@@ -156,7 +237,7 @@ LaboratoryWidget::~LaboratoryWidget() {
 
 ExperimentRequest LaboratoryWidget::request() const {
     ExperimentRequest r;
-    r.index = experimentCombo_->currentIndex();
+    r.index = experimentIndex_;
     r.synchronized = syncCheck_->isChecked();
     r.workers = workersSpin_->value();
     r.capacity = capacitySpin_->value();
@@ -167,28 +248,30 @@ ExperimentRequest LaboratoryWidget::request() const {
 
 void LaboratoryWidget::showExplanation(int index) {
     if (index < 0 || index >= 6) return;
-    explanation_->setText(QString::fromUtf8(kExplanations[index]));
+    explanationTitle_->setText(QString::fromLatin1(kNames[index]));
+    explanationText_->setText(QString::fromUtf8(kExplanations[index]));
 }
 
 void LaboratoryWidget::changeExperiment(int index) {
+    if (index < 0 || index >= 6) return;
+    experimentIndex_ = index;
     showExplanation(index);
     resetExperiment();
 }
 
 void LaboratoryWidget::resetExperiment() {
-    expectedLabel_->setText(QStringLiteral("Resultado esperado: —"));
-    obtainedLabel_->setText(QStringLiteral("Resultado obtenido: —"));
+    expectedCard_->setValue(QStringLiteral("—"));
+    obtainedCard_->setValue(QStringLiteral("—"));
+    verdictLabel_->setObjectName(QStringLiteral("hint"));
     verdictLabel_->setText(QStringLiteral("Estado: —"));
-    verdictLabel_->setStyleSheet(QString());
-    referenceLabel_->setText(QStringLiteral("Referencia: —"));
-    progressLabel_->setText(QStringLiteral("Estado: listo"));
-    progressBar_->setValue(0);
-    threadTree_->clear();
+    verdictLabel_->style()->unpolish(verdictLabel_);
+    verdictLabel_->style()->polish(verdictLabel_);
+    detailsLabel_->setText(QStringLiteral("Referencia: —"));
+    stage_->clear();
     log_->clear();
 }
 
 void LaboratoryWidget::setControlsEnabled(bool enabled) {
-    experimentCombo_->setEnabled(enabled);
     syncCheck_->setEnabled(enabled);
     workersSpin_->setEnabled(enabled);
     capacitySpin_->setEnabled(enabled);
@@ -196,6 +279,7 @@ void LaboratoryWidget::setControlsEnabled(bool enabled) {
     repetitionsSpin_->setEnabled(enabled);
     runButton_->setEnabled(enabled);
     cancelButton_->setEnabled(!enabled);
+    for (auto* button : experimentButtons_) button->setEnabled(enabled);
 }
 
 void LaboratoryWidget::runExperiment() {
@@ -203,6 +287,7 @@ void LaboratoryWidget::runExperiment() {
     const ExperimentRequest config = request();
     resetExperiment();
     setControlsEnabled(false);
+    stage_->setProgress(0, QStringLiteral("Preparando hilos…"));
 
     workerThread_ = new QThread(this);
     worker_ = new ExperimentWorker();
@@ -213,7 +298,7 @@ void LaboratoryWidget::runExperiment() {
     connect(worker_, &ExperimentWorker::finished, this, &LaboratoryWidget::onExperimentFinished);
     connect(worker_, &ExperimentWorker::finished, workerThread_, &QThread::quit);
     connect(worker_, &ExperimentWorker::cancelled, this, [this] {
-        progressLabel_->setText(QStringLiteral("Cancelando hilos…"));
+        stage_->setProgress(0, QStringLiteral("Cancelando hilos…"));
     });
     connect(workerThread_, &QThread::finished, worker_, &QObject::deleteLater);
     connect(workerThread_, &QThread::finished, this, [this] {
@@ -231,18 +316,16 @@ void LaboratoryWidget::runExperiment() {
 void LaboratoryWidget::cancelExperiment() {
     if (!worker_) return;
     worker_->requestCancel();
-    progressLabel_->setText(QStringLiteral("Cancelando hilos…"));
+    stage_->setProgress(0, QStringLiteral("Cancelando hilos…"));
     cancelButton_->setEnabled(false);
 }
 
 void LaboratoryWidget::onExperimentStarted(int index) {
-    progressLabel_->setText(QStringLiteral("Ejecutando experimento %1 en QThread").
-                            arg(index + 1));
+    stage_->setProgress(0, QStringLiteral("Ejecutando experimento %1 en QThread…").arg(index + 1));
 }
 
 void LaboratoryWidget::onExperimentProgress(int percent, const QString& message) {
-    progressBar_->setValue(std::clamp(percent, 0, 100));
-    progressLabel_->setText(message);
+    stage_->setProgress(std::clamp(percent, 0, 100), message);
 }
 
 void LaboratoryWidget::onExperimentFinished(const ExperimentResult& result) {
@@ -262,31 +345,26 @@ void LaboratoryWidget::onExperimentFinished(const ExperimentResult& result) {
         record.passed = experimentStatusName(result.status);
         record.details = result.details;
         repository_.saveExperiment(record);
-    } else {
-        progressLabel_->setText(QStringLiteral("Experimento cancelado"));
     }
 }
 
 void LaboratoryWidget::showResult(const ExperimentResult& result) {
-    expectedLabel_->setText(QStringLiteral("Resultado esperado: %1").arg(result.expected));
-    obtainedLabel_->setText(QStringLiteral("Resultado obtenido: %1").arg(result.obtained));
+    expectedCard_->setValue(result.expected);
+    obtainedCard_->setValue(result.obtained);
 
     const bool success = result.status == ExperimentStatus::Passed
                          || result.status == ExperimentStatus::ExpectedMismatch;
+    verdictLabel_->setObjectName(success ? QStringLiteral("victory")
+                                         : QStringLiteral("danger"));
     verdictLabel_->setText(QStringLiteral("ESTADO: %1").arg(experimentStatusName(result.status)));
-    verdictLabel_->setStyleSheet(success ? QStringLiteral("color: #8fd6a2; font-weight: bold;")
-                                         : QStringLiteral("color: #ff6a6a; font-weight: bold;"));
-    referenceLabel_->setText(QStringLiteral("Mecanismo: %1\nCódigo: %2\n%3")
-                                 .arg(result.mechanism, result.sourceReference, result.details));
+    verdictLabel_->style()->unpolish(verdictLabel_);
+    verdictLabel_->style()->polish(verdictLabel_);
+    detailsLabel_->setText(QStringLiteral("Mecanismo: %1 · Código: %2%3")
+                               .arg(result.mechanism, result.sourceReference,
+                                    result.details.isEmpty() ? QString()
+                                                             : QStringLiteral("\n%1").arg(result.details)));
 
-    threadTree_->clear();
-    for (const auto& state : result.threadStates) {
-        auto* item = new QTreeWidgetItem({
-            QStringLiteral("Hilo %1").arg(state.id), state.state, state.operation,
-            state.result, QString::number(state.waitMs)
-        });
-        threadTree_->addTopLevelItem(item);
-    }
+    stage_->setResult(result);
     log_->clear();
     for (const auto& line : result.log) log_->appendPlainText(line);
 }
