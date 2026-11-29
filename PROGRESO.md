@@ -176,3 +176,21 @@ No se dispone de una sesión gráfica interactiva para revisar manualmente cada 
 - Componentes reutilizables nuevos en `src/ui/components/GameWidgets.*`: `GameButton`, `SectionHeader`, `HealthBar`, `StatusIndicator`, `StatCard`, `HeroCard`.
 - `MainWindow` asigna `objectName` estable a cada página (`pageMenu` … `pageCredits`) para QSS y automatización.
 - Herramienta de capturas corregida para cargar el mismo tema que la aplicación.
+
+## Etapa 2 — Recursos gráficos (completada)
+
+- Generador V3 reescrito en `scripts/generate_assets.py`: personajes y retratos diferenciados, tres fases del guardián, fondos de menú/arena góticos, 17 iconos, 13 efectos y 5 spritesheets PNG de 14 frames.
+- Corregidos los bugs heredados: armas fuera del viewBox en los cinco héroes, `stdDeviation` con color en el jefe y anillo de efectos recortado.
+- `resources/resources.qrc` consolidado con 50 aliases; sin rutas absolutas ni recursos externos.
+- Commit local de recursos: `b8491d9`.
+
+## Etapa 3 — Combate (completada)
+
+- `BattleWidget` reestructurado en cuatro zonas: barra del jefe, arena, HUD compacto y barra de acciones separada.
+- `ui::ArenaView` (`src/ui/components/ArenaView.*`) gestiona `resizeEvent` y escalado proporcional sin bucles; `QSplitter` permite redimensionar y ocultar el panel técnico, recordando ancho y visibilidad en `QSettings`.
+- Panel técnico ampliado a cinco pestañas (Hilos, Recursos, Eventos, Sincronización, Estadísticas) con filtros de eventos y barras visuales de recursos; se corrige la reposición de filas tras "Volver a jugar".
+- HUD con retratos reales, barra de vida, estado con glifo+texto, icono de habilidad, cooldown y recursos; derrotados atenuados con pixmap, no con QSS `opacity`.
+- Superposición real de pausa sobre la arena y guía de controles consultable durante la partida.
+- Filtro de eventos de teclado corregido: solo consume WASD/Espacio/Q/E/R/F/Esc desde la arena; los controles conservan su navegación normal.
+- `CharacterSprite` migrado a spritesheets con reloj de renderizado a 33 ms, selección de frame por estado y transición de ataque no reiniciada en cada snapshot; posición visual interpolada sin alterar la lógica.
+- `GameScene` usa assets por fase del jefe, aura por fase, caché de pixmaps, efectos por clase de héroe, indicadores de peligro reales y límite de partículas activas.

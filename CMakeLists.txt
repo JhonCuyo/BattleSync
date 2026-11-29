@@ -63,6 +63,7 @@ target_compile_definitions(battlesync_core PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
 set(UI_WIDGET_SOURCES
     src/ui/theme/Theme.cpp
     src/ui/components/GameWidgets.cpp
+    src/ui/components/ArenaView.cpp
     src/ui/MainWindow.cpp
     src/ui/MenuWidget.cpp
     src/ui/SetupWidget.cpp

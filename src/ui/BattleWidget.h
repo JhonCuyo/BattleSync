@@ -2,27 +2,29 @@
 #include "BattleContext.h"
 #include "GameEvent.h"
 #include "Types.h"
+#include "components/GameWidgets.h"
 #include <QFrame>
 #include <QKeyEvent>
-#include <QPointer>
+#include <QPixmap>
 #include <QVector>
 
-class QGraphicsView;
+class QComboBox;
 class QLabel;
-class QProgressBar;
-class QPushButton;
-class QSlider;
 class QPlainTextEdit;
+class QPushButton;
 class QResizeEvent;
 class QShowEvent;
+class QSlider;
+class QSplitter;
 class QTabWidget;
-class QTimer;
 class QTreeWidget;
+class QVBoxLayout;
 
 namespace bs {
 
 class GameScene;
 class SimulationController;
+namespace ui { class ArenaView; }
 
 class BattleWidget : public QFrame {
     Q_OBJECT
@@ -41,6 +43,8 @@ private slots:
     void onPauseClicked();
     void onSpeedChanged(int value);
     void onTogglePanel();
+    void onToggleHelp();
+    void onEventFilterChanged(int index);
 
 protected:
     void keyPressEvent(QKeyEvent* event) override;
@@ -49,37 +53,67 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
 
 private:
-    struct HeroCard {
-        QLabel* icon = nullptr;
+    struct HeroHudCard {
+        QFrame* frame = nullptr;
+        QLabel* portrait = nullptr;
         QLabel* name = nullptr;
-        QProgressBar* health = nullptr;
-        QLabel* state = nullptr;
-        QLabel* info = nullptr;
+        ui::HealthBar* health = nullptr;
+        ui::StatusIndicator* status = nullptr;
+        QLabel* skill = nullptr;
+        QLabel* cooldown = nullptr;
+        QLabel* resources = nullptr;
+        HeroClass heroClass = HeroClass::Warrior;
+        QPixmap normalPixmap;
+        QPixmap dimmedPixmap;
     };
 
     void buildUi();
+    void buildBossZone(QVBoxLayout* root);
+    void buildArenaZone(QVBoxLayout* root);
+    void buildTechnicalPanel();
+    void buildHud(QVBoxLayout* root);
+    void buildActionBar(QVBoxLayout* root);
+    void buildOverlays();
+    void rebuildTechnicalModels();
     void updateMonitor(const GameSnapshot& snapshot);
     void updateResources(const GameSnapshot& snapshot);
+    void updateOverlays(bool paused);
     void fitArena();
     void send(PlayerAction action);
+    bool isGameKey(int key) const;
+    void refreshPortrait(HeroHudCard& card, HeroClass heroClass);
 
     SimulationController* controller_ = nullptr;
     GameScene* scene_ = nullptr;
-    QGraphicsView* view_ = nullptr;
-    QLabel* bossName_ = nullptr;
-    QLabel* bossPhase_ = nullptr;
+    ui::ArenaView* view_ = nullptr;
+    QSplitter* centerSplitter_ = nullptr;
+
+    QLabel* bossPhaseLabel_ = nullptr;
+    QLabel* difficultyLabel_ = nullptr;
     QLabel* timerLabel_ = nullptr;
-    QLabel* statusLabel_ = nullptr;
-    QProgressBar* bossHealth_ = nullptr;
-    QPushButton* pauseButton_ = nullptr;
-    QSlider* speedSlider_ = nullptr;
     QLabel* speedLabel_ = nullptr;
+    ui::HealthBar* bossHealth_ = nullptr;
+    QPushButton* pauseButton_ = nullptr;
+    QPushButton* panelButton_ = nullptr;
+    QSlider* speedSlider_ = nullptr;
+
     QFrame* technicalPanel_ = nullptr;
     QTreeWidget* threadTree_ = nullptr;
     QTreeWidget* resourceTree_ = nullptr;
+    QTreeWidget* syncTree_ = nullptr;
+    QTreeWidget* statsTree_ = nullptr;
     QPlainTextEdit* eventLog_ = nullptr;
-    QVector<HeroCard> cards_;
+    QComboBox* eventFilterCombo_ = nullptr;
+    ui::HealthBar* potionBar_ = nullptr;
+    ui::HealthBar* stationBar_ = nullptr;
+    ui::HealthBar* chestBar_ = nullptr;
+
+    QFrame* pauseOverlay_ = nullptr;
+    QFrame* helpOverlay_ = nullptr;
+
+    QVector<HeroHudCard> cards_;
     GameSnapshot lastSnapshot_;
+    BossPhase lastBossPhase_ = BossPhase::Guardian;
     int monitorTick_ = 0;
 };
 

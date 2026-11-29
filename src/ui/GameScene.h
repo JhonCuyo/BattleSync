@@ -4,15 +4,15 @@
 #include "CharacterSprite.h"
 #include <QGraphicsScene>
 #include <QHash>
+#include <QPixmap>
 #include <QVector>
 
+class QGraphicsEllipseItem;
 class QGraphicsPixmapItem;
 class QGraphicsTextItem;
 
 namespace bs {
 
-// Escenario QGraphicsScene: fondo, jefe, héroes, recursos compartidos,
-// proyectiles, indicadores de daño y efectos de habilidades.
 class GameScene : public QGraphicsScene {
     Q_OBJECT
 public:
@@ -24,17 +24,22 @@ public:
 
 private:
     void ensureHeroes(const GameSnapshot& snapshot);
+    void updateBossPhase(BossPhase phase, int elapsedMs);
     void showFloatingText(double x, double y, const QString& text, const QColor& color);
     void showEffect(double x, double y, const QString& resource, double scale = 1.0);
+    QPixmap cachedPixmap(const QString& resource, int width, int height);
 
     QHash<int, CharacterSprite*> heroSprites_;
+    QHash<QString, QPixmap> pixmapCache_;
     QGraphicsPixmapItem* bossSprite_ = nullptr;
+    QGraphicsEllipseItem* bossAura_ = nullptr;
     QGraphicsPixmapItem* potionItem_ = nullptr;
     QGraphicsPixmapItem* stationItem_ = nullptr;
     QGraphicsPixmapItem* chestItem_ = nullptr;
     QGraphicsTextItem* potionLabel_ = nullptr;
     QGraphicsTextItem* stationLabel_ = nullptr;
-    int lastEffectMs_ = 0;
+    BossPhase currentBossPhase_ = BossPhase::Guardian;
+    int activeEffects_ = 0;
     bool visualEffects_ = true;
 };
 
